@@ -29,6 +29,27 @@ function interestPaidOnLoan(loan) {
   }, 0);
 }
 
+// Itemised companion to interestPaidOnLoan(): one line per interest payment, for the
+// downloadable Loan Interest Repaid report. Kept separate (not a refactor of
+// interestPaidOnLoan) — a unit test asserts the two always reconcile.
+// Revolving: a reversed payment and its negative reversal entry are both left out;
+// they net to zero in interestPaidOnLoan, so the per-loan sums still match.
+function interestPaymentLines(loan) {
+  if (loan.accrualMode === 'revolving') {
+    return (loan.entries || [])
+      .filter(e => e.type === 'interest_payment' && e.amount > 0 && !e.reversalOf && !e.reversedAt)
+      .map(e => ({ date: e.date, amount: e.amount, source: 'Revolving payment' }));
+  }
+  const lines = [];
+  for (const inst of loan.installments || []) {
+    let amount = 0;
+    if (inst.paid) amount = inst.interest;
+    else if (inst.paidAmount > 0) amount = Math.min(inst.paidAmount, inst.interest);
+    if (amount > 0) lines.push({ date: inst.paymentDate, amount, source: `Installment ${inst.month}` });
+  }
+  return lines;
+}
+
 // Builds one row per member. `onlyMemberId` scopes to a single member (self-serve).
 async function buildReport(req, onlyMemberId) {
   const settings = await getSettings(req.groupId);
@@ -84,6 +105,36 @@ exports.getInterestObligationReport = async (req, res) => {
 
 // Exported for direct unit testing (pure function, no DB/HTTP needed).
 exports.interestPaidOnLoan = interestPaidOnLoan;
+exports.interestPaymentLines = interestPaymentLines;
+
+// Itemised loan interest payments (active members, non-archived loans — same scope as
+// buildReport) for the Loan Interest Repaid download.
+exports.getLoanInterestLines = async (req, res) => {
+  try {
+    const members = await GroupMember.find({ ...req.groupScope, active: true, deletedAt: null }).select('name');
+    const nameById = new Map(members.map(m => [String(m._id), m.name]));
+    const loans = await Loan.find({ ...req.groupScope, archived: { $ne: true } });
+
+    const rows = [];
+    for (const loan of loans) {
+      const name = nameById.get(String(loan.userId));
+      if (name === undefined) continue;
+      for (const line of interestPaymentLines(loan)) {
+        rows.push({
+          memberId: loan.userId,
+          name,
+          loanId: loan._id,
+          date: line.date,
+          amount: round2(line.amount),
+          source: line.source,
+        });
+      }
+    }
+    res.json({ rows });
+  } catch (err) {
+    res.status(500).json({ error: 'Failed to build loan interest lines', details: err.message });
+  }
+};
 
 exports.getMyInterestObligation = async (req, res) => {
   try {

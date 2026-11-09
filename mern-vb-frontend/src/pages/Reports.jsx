@@ -1,25 +1,38 @@
 import React, { useState, useEffect } from 'react';
 import jsPDF from 'jspdf';
 import autoTable from 'jspdf-autotable';
+import * as XLSX from 'xlsx';
 import { exportToExcel } from '../lib/export';
 import axios from 'axios';
 import { API_BASE_URL } from '../lib/utils';
 import ReportSelectionModal from '../components/ui/ReportSelectionModal';
 import FinesModal from '../components/ui/FinesModal';
+import { downloadInterestTopUp, downloadLoanInterest, downloadContributionType } from '../lib/reportDownloads';
 import { useAuth } from '../store/auth';
 
-// Helper to download Excel from backend — uses axios so Clerk token is auto-attached
+// Downloads a report from the backend and saves it as a real .xlsx. The backend export
+// routes return CSV text, so the CSV is converted here; saving CSV text under an .xlsx
+// name made Excel warn about a format/extension mismatch. Uses axios so the Clerk token
+// is auto-attached.
 async function downloadExcelReport(endpoint, filename) {
   try {
-    const res = await axios.get(endpoint, { responseType: 'blob' });
-    const url = window.URL.createObjectURL(res.data);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = filename;
-    document.body.appendChild(a);
-    a.click();
-    a.remove();
-    window.URL.revokeObjectURL(url);
+    const res = await axios.get(endpoint, { responseType: 'text', transformResponse: [d => d] });
+    // raw: keep every value as the backend wrote it (SheetJS would otherwise turn ISO
+    // dates into Excel serial numbers). Then restore plain numbers so they can be summed.
+    // A leading zero (e.g. a phone-number username like 0974…) is an identifier, not a
+    // number, so it stays text.
+    const workbook = XLSX.read(res.data, { type: 'string', raw: true });
+    for (const sheet of Object.values(workbook.Sheets)) {
+      for (const [addr, cell] of Object.entries(sheet)) {
+        if (addr.startsWith('!')) continue;
+        if (cell.t === 's' && /^-?(0|[1-9]\d*)(\.\d+)?$/.test(cell.v.trim())) {
+          cell.t = 'n';
+          cell.v = Number(cell.v);
+          delete cell.w;
+        }
+      }
+    }
+    XLSX.writeFile(workbook, filename);
   } catch (err) {
     alert('Error downloading Excel: ' + err.message);
   }
@@ -169,7 +182,7 @@ const exportConfigs = [
   {
     label: 'Transactions',
     endpoint: `${API_BASE_URL}/transactions/export`,
-    excelName: 'transactions_report.csv',
+    excelName: 'transactions_report.xlsx',
     pdfName: 'transactions_report.pdf',
     viewEndpoint: `${API_BASE_URL}/transactions`,
     columns: [
@@ -269,6 +282,45 @@ const Reports = () => {
       .then(res => setContributionLiability(res.data))
       .catch(() => setContributionLiability(null));
   }, [isOfficer]);
+
+  // Itemised downloads: fetch on click so the data is fresh and nothing loads for non-downloaders.
+  const handleItemisedDownload = async (kind, format, type) => {
+    try {
+      const groupName = user?.groupName;
+      if (kind === 'loan-interest') {
+        const res = await axios.get(`${API_BASE_URL}/reports/interest-obligation/loan-interest`);
+        downloadLoanInterest({ rows: res.data.rows, groupName, format });
+        return;
+      }
+      const res = await axios.get(`${API_BASE_URL}/contributions`);
+      if (kind === 'topup') {
+        downloadInterestTopUp({ contributions: res.data, groupName, format });
+      } else {
+        downloadContributionType({
+          contributions: res.data, typeId: type.contributionTypeId, typeName: type.name, liability: type, groupName, format,
+        });
+      }
+    } catch (err) {
+      setError('Download failed: ' + (err.response?.data?.error || err.message));
+    }
+  };
+
+  // Same layout and ghost-button spec (UI_SPEC §6.7) as the export sections below:
+  // optional label, then a two-button grid.
+  const ghostBtn = 'border border-border-default text-text-primary font-medium rounded-full px-6 py-3 hover:bg-surface-page transition-colors w-full';
+  const downloadButtons = (kind, label, type) => (
+    <div className="mt-4">
+      {label && <div className="font-semibold mb-2 text-center text-text-primary">{label}</div>}
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 mx-auto w-[90%] sm:w-[80%]">
+        <button className={ghostBtn} onClick={() => handleItemisedDownload(kind, 'excel', type)}>
+          Export Excel
+        </button>
+        <button className={ghostBtn} onClick={() => handleItemisedDownload(kind, 'pdf', type)}>
+          Download PDF
+        </button>
+      </div>
+    </div>
+  );
 
   const handleViewReport = async (config) => {
     setPendingReportConfig(config);
@@ -418,6 +470,8 @@ const Reports = () => {
               </tbody>
             </table>
           </div>
+          {downloadButtons('topup', 'Interest Top-Up report', null)}
+          {downloadButtons('loan-interest', 'Loan Interest Repaid report', null)}
         </div>
       )}
 
@@ -451,6 +505,7 @@ const Reports = () => {
                 </tbody>
               </table>
             </div>
+            {downloadButtons('type', null, type)}
           </div>
         ))
       )}

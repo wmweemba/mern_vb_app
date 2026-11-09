@@ -9,7 +9,8 @@ const {
 } = require('../controllers/enhancedReportsController');
 const {
   getInterestObligationReport,
-  getMyInterestObligation
+  getMyInterestObligation,
+  getLoanInterestLines
 } = require('../controllers/interestObligationController');
 const {
   getContributionLiabilityReport,
@@ -30,6 +31,7 @@ router.get('/enhanced', verifyToken, resolveGroup, checkTrial, generateEnhancedR
 // for readability.
 router.get('/interest-obligation/me', verifyToken, resolveGroup, checkTrial, getMyInterestObligation);
 router.get('/interest-obligation', verifyToken, resolveGroup, checkTrial, requireRole(['admin', 'treasurer', 'loan_officer']), getInterestObligationReport);
+router.get('/interest-obligation/loan-interest', verifyToken, resolveGroup, checkTrial, requireRole(['admin', 'treasurer', 'loan_officer']), getLoanInterestLines);
 
 // Contribution liabilities (docs/plan_configurable_group_rules.md Phase 4) — any
 // ContributionType with targetAmountPerMember > 0 (e.g. a membership fee).

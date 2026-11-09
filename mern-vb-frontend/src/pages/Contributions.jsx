@@ -9,10 +9,13 @@ import AddContributionForm from '../features/contributions/AddContributionForm';
 import RecordSocialFundExpenseForm from '../features/contributions/RecordSocialFundExpenseForm';
 import { Coins, Wallet, TrendingUp, TrendingDown, Users } from 'lucide-react';
 import { FaCoins, FaBan } from 'react-icons/fa';
+import { downloadContributionType } from '../lib/reportDownloads';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '../components/ui/dialog';
 
 const btnPrimary = 'bg-brand-primary hover:bg-brand-hover text-white font-semibold rounded-md w-full py-3 text-sm transition-colors';
 const btnGhost = 'border border-border-default text-text-primary rounded-full px-5 py-2 text-sm hover:bg-surface-page transition-colors';
+// UI_SPEC §6.7 secondary/ghost: 12px 24px, body text, weight 500.
+const btnExport = 'border border-border-default text-text-primary font-medium rounded-full px-6 py-3 hover:bg-surface-page transition-colors w-full';
 const btnDestructive = 'bg-status-overdue-bg text-status-overdue-text rounded-full px-5 py-2 text-sm font-semibold border border-status-overdue-text/30 transition-colors disabled:opacity-60';
 const labelClass = 'block text-xs font-medium uppercase tracking-wider text-text-secondary mb-1.5';
 const inputClass = 'w-full border border-border-default rounded-xl px-3.5 py-2.5 text-sm text-text-primary bg-surface-card focus:outline-none focus:ring-1 focus:ring-brand-primary';
@@ -69,6 +72,27 @@ export default function Contributions() {
   const canRecord = ['admin', 'treasurer', 'loan_officer'].includes(user?.role);
   const canRecordExpense = ['admin', 'treasurer'].includes(user?.role);
   const canReverse = ['admin', 'treasurer', 'loan_officer'].includes(user?.role);
+
+  const [liabilityTypes, setLiabilityTypes] = useState([]);
+
+  // Liability types (e.g. Membership Fee) get Paid/Target/Outstanding in the export.
+  // Officers only — the endpoint is 403 for members.
+  useEffect(() => {
+    if (!canRecord) return;
+    axios.get(`${API_BASE_URL}/reports/contribution-liability`)
+      .then(res => setLiabilityTypes(res.data?.types || []))
+      .catch(() => setLiabilityTypes([]));
+  }, [canRecord]);
+
+  const handleExportType = (format) => {
+    const type = allTypes.find(t => t._id === typeFilter);
+    if (!type) return;
+    downloadContributionType({
+      contributions, typeId: type._id, typeName: type.name, format,
+      liability: liabilityTypes.find(l => String(l.contributionTypeId) === String(type._id)) || null,
+      groupName: user?.groupName,
+    });
+  };
 
   const [reversingContribution, setReversingContribution] = useState(null);
   const [reversingExpense, setReversingExpense] = useState(null);
@@ -272,6 +296,12 @@ export default function Contributions() {
                   <option key={t._id} value={t._id}>{t.name}</option>
                 ))}
               </Select>
+              {canRecord && typeFilter && (
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 mt-3 w-full sm:w-96">
+                  <button className={btnExport} onClick={() => handleExportType('excel')}>Export Excel</button>
+                  <button className={btnExport} onClick={() => handleExportType('pdf')}>Download PDF</button>
+                </div>
+              )}
             </div>
           )}
 

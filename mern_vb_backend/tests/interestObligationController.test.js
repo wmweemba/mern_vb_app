@@ -1,4 +1,4 @@
-const { interestPaidOnLoan } = require('../controllers/interestObligationController');
+const { interestPaidOnLoan, interestPaymentLines } = require('../controllers/interestObligationController');
 
 describe('interestPaidOnLoan — revolving loans', () => {
   test('sums only interest_payment entries, ignores principal/disbursement/accrual', () => {
@@ -124,5 +124,55 @@ describe('interest obligation credited/shortfall arithmetic', () => {
 
   test('target of 0 (quota not configured) never produces a shortfall', () => {
     expect(shortfallFor(0, 0, 0)).toBe(0);
+  });
+});
+
+describe('interestPaymentLines — reconciles with interestPaidOnLoan', () => {
+  const sum = lines => lines.reduce((t, l) => t + l.amount, 0);
+
+  test('revolving loan with a reversed payment', () => {
+    const id = '507f1f77bcf86cd799439011';
+    const loan = {
+      accrualMode: 'revolving',
+      entries: [
+        { type: 'disbursement', amount: 3000, date: new Date('2026-08-01') },
+        { type: 'interest_payment', amount: 300, date: new Date('2026-09-01') },
+        { _id: id, type: 'interest_payment', amount: 220, date: new Date('2026-10-01'), reversedAt: new Date('2026-10-02') },
+        { type: 'interest_payment', amount: -220, reversalOf: id, date: new Date('2026-10-02') },
+        { type: 'interest_payment', amount: 150, date: new Date('2026-10-05') },
+      ],
+    };
+    const lines = interestPaymentLines(loan);
+    expect(lines).toHaveLength(2);
+    expect(sum(lines)).toBe(450);
+    expect(sum(lines)).toBe(interestPaidOnLoan(loan));
+  });
+
+  test('revolving loan with a top-up (disbursement) lists only interest payments', () => {
+    const loan = {
+      accrualMode: 'revolving',
+      entries: [
+        { type: 'disbursement', amount: 2000 },
+        { type: 'interest_payment', amount: 200, date: new Date('2026-09-01') },
+        { type: 'disbursement', amount: 500, date: new Date('2026-09-10') },
+        { type: 'interest_payment', amount: 250, date: new Date('2026-10-01') },
+      ],
+    };
+    expect(sum(interestPaymentLines(loan))).toBe(interestPaidOnLoan(loan));
+  });
+
+  test('scheduled loan with a partly paid installment', () => {
+    const loan = {
+      accrualMode: 'scheduled',
+      installments: [
+        { month: 1, paid: true, paidAmount: 1250, interest: 250, total: 1250, paymentDate: new Date('2026-09-01') },
+        { month: 2, paid: false, paidAmount: 100, interest: 187.5, total: 1187.5 },
+        { month: 3, paid: false, paidAmount: 0, interest: 125, total: 1125 },
+      ],
+    };
+    const lines = interestPaymentLines(loan);
+    expect(lines.map(l => l.source)).toEqual(['Installment 1', 'Installment 2']);
+    expect(sum(lines)).toBe(350);
+    expect(sum(lines)).toBe(interestPaidOnLoan(loan));
   });
 });
