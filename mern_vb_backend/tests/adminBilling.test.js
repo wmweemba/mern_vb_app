@@ -24,6 +24,10 @@ const request = require('supertest');
 let mongoServer;
 let app;
 
+// Same as the other MongoMemoryReplSet suites: replica-set start-up exceeds Jest's 5s
+// default when every suite runs in parallel.
+jest.setTimeout(120000);
+
 beforeAll(async () => {
   mongoServer = await MongoMemoryReplSet.create({ replSet: { count: 1 } });
   await mongoose.connect(mongoServer.getUri());
