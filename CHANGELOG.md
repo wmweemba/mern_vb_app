@@ -5,6 +5,23 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [3.21.0] - 2026-11-09
+
+### Added
+- **Downloadable itemised reports (PDF and Excel).** From a support ticket by Simon Peter (Grocery Savings Group). Each report lists every payment by date, grouped by member, with a subtotal for each member and a grand total at the end. Money cells in Excel are numbers.
+  - **Interest Top-Up:** contributions flagged `countsTowardInterestObligation`.
+  - **Loan Interest Repaid:** new officer-only endpoint `GET /api/reports/interest-obligation/loan-interest`, with one line per interest payment. Reversed revolving payments are excluded. A test checks it always reconciles with the Interest Obligation report.
+  - **Any contribution type:** for example Membership Fee. Liability types also list members who have paid nothing, with Paid / Target / Outstanding.
+  - **Where the buttons are:** on the Reports page (Interest Obligation section and each liability section) and on the Contributions page when a type is selected. Officers only.
+
+### Fixed
+- **PDF exports:** these called `doc.autoTable`, which jspdf-autotable v5 no longer provides. They now call `autoTable(doc, …)`.
+- **Loans, Savings and Transactions Excel exports:** these now save a real `.xlsx` instead of CSV text under an `.xlsx` name. Values with a leading zero, such as phone numbers, stay as text.
+- **Backend tests:** `adminBilling.test.js` timed out starting its in-memory replica set during full parallel runs. It now has the same 120 s timeout as the other replica-set suites.
+
+### Ops
+- **2026-11-09 outage (about 3 hours, 502 on web and API after the deploy):** Coolify's Traefik proxy had been attached to a stale Docker socket since the 2026-11-01 Docker restart, so it could not route to newly created containers. Fixed by restarting `coolify-proxy`. No data affected; no stuck Lipila payments. After any Docker daemon restart, restart the Coolify proxy.
+
 ## [3.20.0] - 2026-10-18
 
 ### Added

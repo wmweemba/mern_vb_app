@@ -167,12 +167,12 @@ S1 and S2 can run in parallel. They touch different files. S2 can mock the endpo
 
 ## Acceptance
 
-- [ ] Three reports download as both PDF and Excel. Each one lists items by member, with member subtotals and a grand total.
-- [ ] Report 1 subtotals equal `creditedFromContributions`. Report 2 subtotals equal `creditedFromLoans`. Report 3 subtotals equal liability `paid`.
-- [ ] Reversed contributions and reversed loan payments appear in no report.
-- [ ] Members with nothing paid appear in the Membership Fee export.
-- [ ] Members (non-officers) cannot reach the new endpoint (403), and the buttons are hidden for them.
-- [ ] Backend and frontend tests pass. The console.log sweep is clean.
+- [x] Three reports download as both PDF and Excel. Each one lists items by member, with member subtotals and a grand total.
+- [x] Report 1 subtotals equal `creditedFromContributions`. Report 2 subtotals equal `creditedFromLoans`. Report 3 subtotals equal liability `paid`.
+- [x] Reversed contributions and reversed loan payments appear in no report.
+- [x] Members with nothing paid appear in the Membership Fee export.
+- [x] Members (non-officers) cannot reach the new endpoint (403), and the buttons are hidden for them.
+- [x] Backend and frontend tests pass. The console.log sweep is clean.
 
 ## Build results
 
@@ -258,3 +258,22 @@ Every download button on the Reports page was clicked in the built-in browser ag
 **Not checked:** the text inside the three legacy PDFs (only that they are valid PDFs of plausible size); "Generate & View Report" modals (not downloads); the empty-data case for the legacy exports.
 
 Tests: frontend 67 pass (was 63); `pnpm build` passes; console.log sweep unchanged (one pre-existing hit in `utils/assertReplicaSet.js`).
+
+## Review, deploy and close-out (2026-11-09, Opus)
+
+**Status: shipped.** On `main` as `ce5e704` (feature) and `79882dc` (test fix), deployed 15:08 UTC. The ticket was answered by William.
+
+**Review findings**
+- **Fixed:** the Loans/Savings/Transactions CSV-to-xlsx converter turned every all-digit string into a number, so a phone-number username like `0974797657` would lose its leading zero. The regex now leaves values with a leading zero as text.
+- **Fixed:** `tests/adminBilling.test.js` timed out starting `MongoMemoryReplSet` in a full parallel run (16 failures, also on clean `main`). It now has `jest.setTimeout(120000)`, like the other replica-set suites. Backend 320/320 and frontend 67/67 pass.
+- Nothing else changed. The backend lines reconcile with `interestPaidOnLoan` by test, and the officer gating and route order are correct.
+
+**Open check resolved:** in production, Grace's group's "Treasurer Top-Up" has `countsTowardInterestObligation: false`, so it does not appear in Report 1.
+
+**Deploy incident (not caused by this change):** after the deploy, the web app and API returned 502 for about 3 hours.
+- **Cause:** Docker restarted on 2026-11-01. Coolify's Traefik proxy, running since 2026-10-20, stayed attached to the old `/var/run/docker.sock`, so it could not discover any container created after that. The new Chama360 containers were healthy but had no routes. Apps that hadn't been redeployed kept their old routes.
+- **Fix:** `docker restart coolify-proxy`, with William's approval.
+- **Checks:** no stuck Lipila payments.
+- **Runbook rule:** after any Docker daemon restart, restart the Coolify proxy.
+
+**Left for William:** download one report in production as a smoke test.
