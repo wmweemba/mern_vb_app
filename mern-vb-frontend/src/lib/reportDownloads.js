@@ -1,6 +1,8 @@
 // Builders for the downloadable itemised reports (docs/plan_report_downloads.md).
 // Pure data shaping lives here; rendering/saving is in export.js.
+import axios from 'axios';
 import { exportGroupedReport, groupLinesByMember, formatReportDate } from './export';
+import { API_BASE_URL } from './utils';
 
 const money = (v) => `K${Number(v || 0).toLocaleString()}`;
 const idOf = (u) => String(u?._id || u || 'unknown');
@@ -42,21 +44,6 @@ export function downloadInterestTopUp({ contributions, groupName, format }) {
   });
 }
 
-// Report 2 — itemised loan interest payments from GET /reports/interest-obligation/loan-interest.
-export function downloadLoanInterest({ rows, groupName, format }) {
-  const lines = rows.map(r => ({ ...r, dateText: formatReportDate(r.date), member: r.name }));
-  exportGroupedReport({
-    title: 'Loan Interest Repaid Report', groupName, format, report: 'loan-interest',
-    columns: [
-      { key: 'date', label: 'Date' },
-      { key: 'member', label: 'Member' },
-      { key: 'source', label: 'Source' },
-      { key: 'amount', label: 'Amount', money: true },
-    ],
-    groups: display(groupLinesByMember(lines)),
-  });
-}
-
 // Report 3 — any contribution type. `liability` is the matching entry from
 // GET /reports/contribution-liability (or null): when present, every active member is
 // listed (including those who paid nothing) with Paid / Target / Outstanding.
@@ -85,4 +72,16 @@ export function downloadContributionType({ contributions, typeId, typeName, liab
     title: `${typeName} Report`, groupName, format, report: typeName.toLowerCase().replace(/[^a-z0-9]+/g, '-'),
     columns, groups: display(groups), grandExtra,
   });
+}
+
+// Fetches contributions fresh, then downloads. kind: 'topup' | 'type'. Throws on failure.
+export async function runItemisedDownload({ kind, type, format, groupName }) {
+  const res = await axios.get(`${API_BASE_URL}/contributions`);
+  if (kind === 'topup') {
+    downloadInterestTopUp({ contributions: res.data, groupName, format });
+  } else {
+    downloadContributionType({
+      contributions: res.data, typeId: type.contributionTypeId, typeName: type.name, liability: type, groupName, format,
+    });
+  }
 }

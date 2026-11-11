@@ -7,6 +7,7 @@ import Loans from './pages/Loans';
 import Savings from './pages/Savings';
 import Thresholds from './pages/Thresholds';
 import Reports from './pages/Reports';
+import ReportView from './pages/ReportView';
 import Users from './pages/Users';
 import MembersPage from './pages/MembersPage';
 import UpgradePage from './pages/UpgradePage';
@@ -133,6 +134,16 @@ function AppRoutes() {
       <Route path="/reports" element={
         <ProtectedRoute>
           <Layout><Reports /></Layout>
+        </ProtectedRoute>
+      } />
+      <Route path="/reports/contribution/:typeId" element={
+        <ProtectedRoute>
+          <Layout><ReportView /></Layout>
+        </ProtectedRoute>
+      } />
+      <Route path="/reports/:reportKey" element={
+        <ProtectedRoute>
+          <Layout><ReportView /></Layout>
         </ProtectedRoute>
       } />
       <Route path="/users" element={

@@ -5,6 +5,19 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [3.22.0] - 2026-11-11
+
+### Changed
+- **Reports page rebuilt.** Every report is now a uniform card on `/reports` with View, Excel and PDF buttons inside the card. View opens a full page at `/reports/:key` (table on desktop, one card per member below 768px, cycle picker in the URL). Report data no longer opens in a popup.
+- **Loans report shows true balances (Simon Peter's ticket).** One row per loan, revolving and scheduled alike: borrowed, principal paid, principal balance, interest paid to date, interest owed, total outstanding. Revolving loans previously showed the original amount in View and were missing from Excel and PDF. View, Excel and PDF now all read one backend builder (`utils/reportBuilders.js` via `GET /reports/enhanced`). Excel adds a "Payments" sheet listing every interest and principal payment.
+- **Savings report** has a per-member summary (deposits, total, interest, fines) and excludes cancelled deposits. **Transactions report** shows readable type labels and can be filtered by type. The always-blank Username column is gone.
+
+### Fixed
+- **Historical cycle reports returned every archived record** whatever cycle was chosen. They now return exactly the selected cycle. Report queries also use `req.groupScope`, and a missing scope returns 403.
+
+### Removed
+- The "Loan Interest Repaid" download (now the Loans Excel "Payments" sheet) and `ReportSelectionModal`. The old backend export routes stay but nothing calls them (see `docs/PARKING_LOT.md`).
+
 ## [3.21.0] - 2026-11-09
 
 ### Added
