@@ -163,6 +163,7 @@ function ObligationReport({ typeId }) {
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(null);
+  const [downloadError, setDownloadError] = useState('');
 
   useEffect(() => {
     let cancelled = false;
@@ -197,11 +198,11 @@ function ObligationReport({ typeId }) {
 
   const download = async (format) => {
     setBusy(format);
-    setError('');
+    setDownloadError('');
     try {
       await runItemisedDownload({ kind: typeId ? 'type' : 'topup', type, format, groupName: user?.groupName });
     } catch (err) {
-      setError('Download failed: ' + (err.response?.data?.error || err.message));
+      setDownloadError('Download failed: ' + (err.response?.data?.error || err.message));
     } finally {
       setBusy(null);
     }
@@ -212,6 +213,7 @@ function ObligationReport({ typeId }) {
       <Header title={title} subtitle="Current cycle">
         <DownloadButtons onExcel={() => download('excel')} onPdf={() => download('pdf')} busy={busy} />
       </Header>
+      {downloadError && <div className="text-status-overdue-text text-sm mb-3">{downloadError}</div>}
       <StatCards stats={[
         { label: 'Target per member', value: money(target) },
         { label: typeId ? 'Outstanding' : 'Total shortfall', value: money(gapTotal) },

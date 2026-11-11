@@ -59,7 +59,9 @@ function buildLoanRow(loan) {
 
   if (revolving) {
     const disbursed = sumEntries(loan, 'disbursement');
-    borrowed = (loan.entries || []).length ? disbursed : (loan.amount || 0);
+    // Fall back to loan.amount when the ledger has no disbursement entry (legacy or
+    // imported loans whose entries start at an accrual).
+    borrowed = disbursed > 0 ? disbursed : (loan.amount || 0);
     capitalised = sumEntries(loan, 'capitalisation');
     principalPaid = sumEntries(loan, 'principal_payment');
     interestCharged = sumEntries(loan, 'accrual', 'interest_charge');

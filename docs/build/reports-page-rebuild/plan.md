@@ -8,7 +8,7 @@
 That last point fixes Simon Peter's ticket: his revolving loans show the original amount instead of the balance, and they are missing from downloads. The same build also cleans up the Savings and Transactions reports.
 
 **Repo:** /Users/williammweemba/Dev_Projects/mern_vb_app · **Branch:** build/reports-page-rebuild · **Base:** main at approval (81a04f2 on 2026-11-11)
-**Status:** planned (decisions agreed with William 2026-11-11; awaiting go-ahead)
+**Status:** built and reviewed (G1, G2 passed 2026-11-11); live E2E not yet run
 
 > **Orchestrator note:** this plan was written with the code already read (Opus, 2026-11-11).
 > Phase 0 will find it. Skip Phase 1's Explore pass, review the plan, and go straight to
@@ -105,13 +105,13 @@ No financial audit is needed. This build is **read-only on money**: no writes to
 
 | ID | Title | Model | Risk | Depends on | Owns (files) | Status |
 |---|---|---|---|---|---|---|
-| U1 | Report builders (pure) | sonnet | high | — | `utils/reportBuilders.js` (new), `tests/reportBuilders.test.js` (new) | todo |
-| U2 | Enhanced report endpoint | sonnet | medium | U1 | `controllers/enhancedReportsController.js`, `tests/enhancedReports.test.js` (new) | todo |
-| U3 | Frontend export helper | sonnet | low | — | `mern-vb-frontend/src/lib/export.js`, `mern-vb-frontend/src/lib/reportDefinitions.js` (new), `mern-vb-frontend/src/__tests__/exportPdfs.test.js`, `mern-vb-frontend/src/__tests__/reportDefinitions.test.js` (new) | todo |
-| U4 | Shared report UI components | sonnet | low | — | `mern-vb-frontend/src/components/reports/ReportCard.jsx`, `ResponsiveReportTable.jsx`, `CyclePicker.jsx` (all new), `mern-vb-frontend/src/__tests__/ResponsiveReportTable.test.js` (new) | todo |
-| U5 | Reports index page | sonnet | low | U3, U4 | `mern-vb-frontend/src/pages/Reports.jsx`, `mern-vb-frontend/src/lib/reportDownloads.js` | todo |
-| U6 | Report view pages and route | sonnet | medium | U2, U3, U4 | `mern-vb-frontend/src/pages/ReportView.jsx` (new), `mern-vb-frontend/src/App.jsx`; delete `mern-vb-frontend/src/components/ui/ReportSelectionModal.jsx` | todo |
-| U7 | Docs | haiku | low | U1–U6 | `CHANGELOG.md`, `docs/PARKING_LOT.md`, `.claude/rules/frontend.md` | todo |
+| U1 | Report builders (pure) | sonnet | high | — | `utils/reportBuilders.js` (new), `tests/reportBuilders.test.js` (new) | done |
+| U2 | Enhanced report endpoint | sonnet | medium | U1 | `controllers/enhancedReportsController.js`, `tests/enhancedReports.test.js` (new) | done |
+| U3 | Frontend export helper | sonnet | low | — | `mern-vb-frontend/src/lib/export.js`, `mern-vb-frontend/src/lib/reportDefinitions.js` (new), `mern-vb-frontend/src/__tests__/exportPdfs.test.js`, `mern-vb-frontend/src/__tests__/reportDefinitions.test.js` (new) | done |
+| U4 | Shared report UI components | sonnet | low | — | `mern-vb-frontend/src/components/reports/ReportCard.jsx`, `ResponsiveReportTable.jsx`, `CyclePicker.jsx` (all new), `mern-vb-frontend/src/__tests__/ResponsiveReportTable.test.js` (new) | done |
+| U5 | Reports index page | sonnet | low | U3, U4 | `mern-vb-frontend/src/pages/Reports.jsx`, `mern-vb-frontend/src/lib/reportDownloads.js` | done |
+| U6 | Report view pages and route | sonnet | medium | U2, U3, U4 | `mern-vb-frontend/src/pages/ReportView.jsx` (new), `mern-vb-frontend/src/App.jsx`; delete `mern-vb-frontend/src/components/ui/ReportSelectionModal.jsx` | done |
+| U7 | Docs | haiku | low | U1–U6 | `CHANGELOG.md`, `docs/PARKING_LOT.md`, `.claude/rules/frontend.md` | done |
 
 Order: U1 → U2 → G1. U3 and U4 can run alongside U1 and U2 because they touch no shared files. Then U5 → U6 → G2 → U7.
 Estimate: 7 units × ~25 min ≈ 3 h plus gates and E2E. Likely 2 sessions.
@@ -386,3 +386,7 @@ Note any flow that couldn't run, and why.
 ## Log
 
 - 2026-11-11: Plan written (Opus) after reading `Reports.jsx`, `enhancedReportsController.js`, `loanController.exportLoansReport`, `interestObligationController.js`, `revolvingMonthly.js`, the `Loans`/`Savings`/`Transaction` models, `export.js`, `reportDownloads.js` and UI_SPEC. Decisions 1–6 confirmed by William in chat.
+- 2026-11-11: Built by Sonnet in a separate session (commits fc989ef, 2ec8c46, merged locally as d6f08a9). No E2E evidence was left.
+- 2026-11-11: Opus review. G1 PASS: reversals net out and are excluded from lines; the scheduled split matches `interestPaidOnLoan`; every query is spread from `req.groupScope`; the historical filter is exact; no route roles changed. G2 PASS against UI_SPEC (white cards, icon ghost pills in headers, `Select` used, no shadows, 44px targets). Two fixes by Opus: (1) the revolving `borrowed` now falls back to `loan.amount` when the ledger has no disbursement entry (it previously showed K0 for legacy or imported loans); (2) a failed download on the Interest Obligation or contribution pages no longer replaces the page with the error. Backend 335/335 tests and frontend 71/71 pass; build OK; changed files lint clean (`pnpm lint` has 401 problems, all pre-existing in untouched files); console.log sweep clean apart from the pre-existing `assertReplicaSet.js` startup line. Known minor issues left: the Shortfall/Outstanding cells are not coloured red/green on the full page; the desktop table's sticky header has no effect inside the `overflow-x-auto` wrapper.
+- 2026-11-11: Live E2E not run. The auto-mode classifier blocked `createThrowawayTestUser.js --group`; pending William's decision.
+
