@@ -29,7 +29,7 @@ export default function ResponsiveReportTable({ columns, rows, totals, emptyText
             {rows.map((r, i) => (
               <tr key={keyOf(r, i)} className="border-b border-border-default h-[52px]">
                 {columns.map(c => (
-                  <td key={c.key} className={`px-3 text-text-primary ${c.money ? 'text-right tabular-nums' : ''}`}>{cell(c, r[c.key])}</td>
+                  <td key={c.key} className={`px-3 text-text-primary ${c.money ? 'text-right tabular-nums' : ''} ${c.nowrap ? 'whitespace-nowrap' : ''}`}>{cell(c, r[c.key])}</td>
                 ))}
               </tr>
             ))}

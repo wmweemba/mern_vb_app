@@ -13,7 +13,7 @@ export const REPORTS = {
     orientation: 'landscape',
     columns: [
       { key: 'member', label: 'Member', mobilePrimary: true },
-      { key: 'loanDate', label: 'Loan date' },
+      { key: 'loanDate', label: 'Loan date', nowrap: true },
       { key: 'borrowed', label: 'Borrowed', money: true },
       { key: 'capitalised', label: 'Capitalised', money: true, optional: 'hasCapitalised' },
       { key: 'principalPaid', label: 'Principal paid', money: true },
@@ -24,7 +24,7 @@ export const REPORTS = {
       { key: 'status', label: 'Status' },
     ],
     lineColumns: [
-      { key: 'date', label: 'Date' },
+      { key: 'date', label: 'Date', nowrap: true },
       { key: 'member', label: 'Member', mobilePrimary: true },
       { key: 'interest', label: 'Interest', money: true },
       { key: 'principal', label: 'Principal', money: true },
@@ -53,7 +53,7 @@ export const REPORTS = {
       { key: 'fines', label: 'Fines', money: true },
     ],
     lineColumns: [
-      { key: 'date', label: 'Date' },
+      { key: 'date', label: 'Date', nowrap: true },
       { key: 'member', label: 'Member', mobilePrimary: true },
       { key: 'month', label: 'Month' },
       { key: 'amount', label: 'Amount', money: true },
@@ -74,7 +74,7 @@ export const REPORTS = {
     endpointType: 'transactions',
     orientation: 'portrait',
     columns: [
-      { key: 'date', label: 'Date' },
+      { key: 'date', label: 'Date', nowrap: true },
       { key: 'member', label: 'Member', mobilePrimary: true },
       { key: 'typeLabel', label: 'Type' },
       { key: 'amount', label: 'Amount', money: true },

@@ -15,11 +15,16 @@ const money = (v) => `K${Number(v || 0).toLocaleString()}`;
 const cardCls = 'bg-surface-card rounded-lg p-4';
 const OFFICER_ONLY = 'Only officers can view this report.';
 
+// Desktop columns match the card count so no card sits alone on its own row.
+const STAT_COLS = { 1: 'md:grid-cols-1', 2: 'md:grid-cols-2', 3: 'md:grid-cols-3', 4: 'md:grid-cols-4', 5: 'md:grid-cols-3 lg:grid-cols-5' };
+
 function StatCards({ stats }) {
+  const odd = stats.length % 2 === 1;
   return (
-    <div className="grid grid-cols-2 md:grid-cols-4 gap-3 mb-4">
-      {stats.map(s => (
-        <div key={s.label} className={cardCls}>
+    <div className={`grid grid-cols-2 ${STAT_COLS[stats.length] || 'md:grid-cols-4'} gap-3 mb-4`}>
+      {stats.map((s, i) => (
+        // On mobile (2 columns) an odd last card spans the full row instead of sitting alone.
+        <div key={s.label} className={`${cardCls} ${odd && i === stats.length - 1 ? 'col-span-2 md:col-span-1' : ''}`}>
           <div className="text-xs font-medium uppercase tracking-widest text-text-secondary">{s.label}</div>
           <div className="text-2xl font-bold text-text-primary mt-1 break-words">{s.value}</div>
         </div>
