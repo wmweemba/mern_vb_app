@@ -8,7 +8,7 @@
 That last point fixes Simon Peter's ticket: his revolving loans show the original amount instead of the balance, and they are missing from downloads. The same build also cleans up the Savings and Transactions reports.
 
 **Repo:** /Users/williammweemba/Dev_Projects/mern_vb_app · **Branch:** build/reports-page-rebuild · **Base:** main at approval (81a04f2 on 2026-11-11)
-**Status:** built and reviewed (G1, G2 passed 2026-11-11); live E2E not yet run
+**Status:** done (G1, G2 and the live check passed 2026-11-11)
 
 > **Orchestrator note:** this plan was written with the code already read (Opus, 2026-11-11).
 > Phase 0 will find it. Skip Phase 1's Explore pass, review the plan, and go straight to
@@ -388,5 +388,6 @@ Note any flow that couldn't run, and why.
 - 2026-11-11: Plan written (Opus) after reading `Reports.jsx`, `enhancedReportsController.js`, `loanController.exportLoansReport`, `interestObligationController.js`, `revolvingMonthly.js`, the `Loans`/`Savings`/`Transaction` models, `export.js`, `reportDownloads.js` and UI_SPEC. Decisions 1–6 confirmed by William in chat.
 - 2026-11-11: Built by Sonnet in a separate session (commits fc989ef, 2ec8c46, merged locally as d6f08a9). No E2E evidence was left.
 - 2026-11-11: Opus review. G1 PASS: reversals net out and are excluded from lines; the scheduled split matches `interestPaidOnLoan`; every query is spread from `req.groupScope`; the historical filter is exact; no route roles changed. G2 PASS against UI_SPEC (white cards, icon ghost pills in headers, `Select` used, no shadows, 44px targets). Two fixes by Opus: (1) the revolving `borrowed` now falls back to `loan.amount` when the ledger has no disbursement entry (it previously showed K0 for legacy or imported loans); (2) a failed download on the Interest Obligation or contribution pages no longer replaces the page with the error. Backend 335/335 tests and frontend 71/71 pass; build OK; changed files lint clean (`pnpm lint` has 401 problems, all pre-existing in untouched files); console.log sweep clean apart from the pre-existing `assertReplicaSet.js` startup line. Known minor issues left: the Shortfall/Outstanding cells are not coloured red/green on the full page; the desktop table's sticky header has no effect inside the `overflow-x-auto` wrapper.
-- 2026-11-11: Live E2E not run. The auto-mode classifier blocked `createThrowawayTestUser.js --group`; pending William's decision.
+- 2026-11-11: Sonnet ran E2E on dev; William downloaded the PDF and Excel himself.
+- 2026-11-11: Opus live check on dev Atlas (throwaway group `ZZZ_TEST Reports Rebuild`, seeded through the revolving strategy). At 375px: the index cards show icon Excel/PDF; Loans shows Maluba Borrowed K3,500, Principal paid K900, Balance K2,600, Interest paid K1,400, Outstanding K2,600; Mwiza's reversed K500 nets out and is absent from Payments (5 lines); Savings excludes a cancelled K999; the Transactions `?type=loan_payment` filter and labels work; no horizontal scroll on any page. At 1280px: the tables fit their cards and the downloads sit in the header. Test user, group and data deleted; `cleanupOrphanedRecords.js` found no orphans. Cosmetic issues only: the Loan date wraps onto two lines on desktop; the fifth Loans stat card sits alone on its own row.
 
