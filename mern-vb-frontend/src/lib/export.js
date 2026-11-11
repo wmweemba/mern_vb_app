@@ -2,112 +2,8 @@ import * as XLSX from 'xlsx';
 import jsPDF from 'jspdf';
 import autoTable from 'jspdf-autotable';
 
-// ✅ Export array of objects to Excel
-export function exportToExcel(data, filename = 'report.xlsx') {
-  const worksheet = XLSX.utils.json_to_sheet(data);
-  const workbook = XLSX.utils.book_new();
-  XLSX.utils.book_append_sheet(workbook, worksheet, 'Sheet1');
-  XLSX.writeFile(workbook, filename);
-}
-
-// ✅ Specialized PDF Export: Loans
-export function exportLoansToPDF(loansData, filename = 'loans_report.pdf') {
-  const doc = new jsPDF();
-  const headers = ['Name', 'Amount', 'Duration (months)', 'Status'];
-
-  const body = loansData.map(loan => [
-    loan.userId?.name || '',
-    `K${Number(loan.amount || 0).toLocaleString()}`,
-    loan.durationMonths || '',
-    loan.fullyPaid ? 'Paid' : 'Active'
-  ]);
-
-  doc.setFontSize(14);
-  doc.text('Loans Report', 105, 15, { align: 'center' });
-  autoTable(doc, {
-    head: [headers],
-    body,
-    startY: 25,
-    styles: { fontSize: 8 },
-    headStyles: { fillColor: [76, 175, 80] }
-  });
-
-  doc.save(filename);
-}
-
-// ✅ Specialized PDF Export: Savings
-export function exportSavingsToPDF(savingsData, filename = 'savings_report.pdf') {
-  const doc = new jsPDF();
-  const headers = ['Name', 'Amount', 'Month', 'Date', 'Fine', 'Interest Earned'];
-
-  const body = savingsData.map(s => [
-    s.userId?.name || '',
-    `K${Number(s.amount || 0).toLocaleString()}`,
-    s.month || '',
-    s.date ? new Date(s.date).toISOString().split('T')[0] : '',
-    s.fine || 0,
-    s.interestEarned || 0
-  ]);
-
-  doc.setFontSize(14);
-  doc.text('Savings Report', 105, 15, { align: 'center' });
-  autoTable(doc, {
-    head: [headers],
-    body,
-    startY: 25,
-    styles: { fontSize: 8 },
-    headStyles: { fillColor: [41, 121, 255] }
-  });
-
-  doc.save(filename);
-}
-
-// ✅ Unified PDF Export Dispatcher
-export function exportToPDF(data, filename = 'report.pdf') {
-  if (filename.includes('loans')) {
-    return exportLoansToPDF(data, filename);
-  } else if (filename.includes('savings')) {
-    return exportSavingsToPDF(data, filename);
-  } else {
-    const doc = new jsPDF();
-    const keys = data.length ? Object.keys(data[0]) : [];
-    const columns = keys.map(k => ({ title: k, dataKey: k }));
-    autoTable(doc, { columns, body: data });
-    doc.save(filename);
-  }
-}
-
-
-
-// import * as XLSX from 'xlsx';
-// import jsPDF from 'jspdf';
-// import 'jspdf-autotable';
-
-// // Export array of objects to Excel
-// export function exportToExcel(data, filename = 'report.xlsx') {
-//   const worksheet = XLSX.utils.json_to_sheet(data);
-//   const workbook = XLSX.utils.book_new();
-//   XLSX.utils.book_append_sheet(workbook, worksheet, 'Sheet1');
-//   XLSX.writeFile(workbook, filename);
-// }
-
-// // Export array of objects to PDF (columns: [{title, dataKey}])
-// export function exportToPDF(data, filename = 'report.pdf', columns = null) {
-//   const doc = new jsPDF();
-//   if (columns) {
-//     autoTable(doc, { columns, body: data });
-//   } else {
-//     // If no columns provided, use keys from first object
-//     const keys = data.length ? Object.keys(data[0]) : [];
-//     const cols = keys.map(k => ({ title: k, dataKey: k }));
-//     doc.autoTable({ columns: cols, body: data });
-//   }
-//   doc.save(filename);
-// }
-
-
 // ───────────────────────── Grouped (itemised) reports ─────────────────────────
-// Used by the Interest Top-Up, Loan Interest Repaid and per-type contribution
+// Used by the Interest Top-Up and per-type contribution
 // downloads (docs/plan_report_downloads.md). Items are listed per member, followed by
 // a subtotal row, with a grand total at the end.
 
@@ -210,6 +106,56 @@ export function exportGroupedReport({ title, groupName, subtitle, columns, group
       if (kind === 'subtotal' || kind === 'grand') {
         data.cell.styles.fontStyle = 'bold';
         data.cell.styles.fillColor = kind === 'grand' ? [220, 235, 220] : [243, 243, 243];
+      }
+    },
+  });
+  doc.save(reportFilename(report, groupName, 'pdf'));
+}
+
+// Generic table report. sheets: [{ name, columns: [{ key, label, money? }], rows, totals? }].
+// Excel writes one worksheet per sheet (money stays numeric); PDF renders sheets[0] only.
+export function exportTableReport({ title, groupName, subtitle, sheets, format, report, orientation = 'portrait' }) {
+  const withTotals = (sheet) => {
+    if (!sheet.totals) return sheet.rows;
+    return [...sheet.rows, { ...sheet.totals, [sheet.columns[0].key]: 'Total' }];
+  };
+
+  if (format === 'excel') {
+    const wb = XLSX.utils.book_new();
+    for (const sheet of sheets) {
+      const data = withTotals(sheet).map(r => Object.fromEntries(sheet.columns.map(c => [c.label, r[c.key] ?? ''])));
+      XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(data), sheet.name);
+    }
+    XLSX.writeFile(wb, reportFilename(report, groupName, 'xlsx'));
+    return;
+  }
+
+  const sheet = sheets[0];
+  const doc = new jsPDF({ orientation });
+  doc.setFontSize(14);
+  doc.text(groupName || '', 14, 15);
+  doc.setFontSize(12);
+  doc.text(title, 14, 22);
+  doc.setFontSize(9);
+  doc.text([subtitle, `Generated ${formatReportDate(new Date())}`].filter(Boolean).join('  |  '), 14, 28);
+  const fmt = (c, v) => (c.money && v !== '' && v !== undefined ? formatMoney(v) : (v ?? ''));
+  const body = sheet.rows.map(r => sheet.columns.map(c => fmt(c, r[c.key])));
+  if (sheet.totals) {
+    body.push(sheet.columns.map((c, i) => (i === 0 ? 'Total' : fmt(c, sheet.totals[c.key]))));
+  }
+  const lastIdx = body.length - 1;
+  autoTable(doc, {
+    head: [sheet.columns.map(c => c.label)],
+    body,
+    startY: 33,
+    rowPageBreak: 'avoid',
+    styles: { fontSize: 8 },
+    headStyles: { fillColor: [76, 175, 80] },
+    columnStyles: Object.fromEntries(sheet.columns.map((c, i) => [i, c.money ? { halign: 'right' } : {}])),
+    didParseCell: (data) => {
+      if (sheet.totals && data.section === 'body' && data.row.index === lastIdx) {
+        data.cell.styles.fontStyle = 'bold';
+        data.cell.styles.fillColor = [220, 235, 220];
       }
     },
   });

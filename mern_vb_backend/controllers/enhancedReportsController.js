@@ -1,8 +1,13 @@
 const { Parser } = require('json2csv');
 const Loan = require('../models/Loans');
 const Saving = require('../models/Savings');
-const Fine = require('../models/Fine');
 const Transaction = require('../models/Transaction');
+const {
+  buildLoansReport,
+  buildSavingsReport,
+  buildTransactionsReport,
+  TRANSACTION_TYPE_LABELS,
+} = require('../utils/reportBuilders');
 
 // Enhanced report controller with cycle support
 exports.generateEnhancedReport = async (req, res) => {
@@ -18,58 +23,53 @@ exports.generateEnhancedReport = async (req, res) => {
   // stay role-gated via allowRoles() on their routes.
 
   try {
-    let query = {};
+    if (!req.groupScope) {
+      return res.status(403).json({ error: 'Group scope required' });
+    }
+
+    let scope;
     let reportTitle = '';
 
     if (cycleType === 'current') {
-      query = {
-        groupId: req.groupId,
-        $or: [
-          { archived: { $ne: true } },
-          { archived: { $exists: false } }
-        ]
-      };
+      scope = { ...req.groupScope, archived: { $ne: true } };
       reportTitle = 'Current Cycle';
     } else if (cycleType === 'historical' && cycleNumber) {
-      const cycleNum = parseInt(cycleNumber);
-      query = {
-        groupId: req.groupId,
-        $or: [
-          { cycleNumber: cycleNum },
-          { archived: true },
-          { cycleNumber: { $exists: true, $ne: null } }
-        ]
-      };
-      reportTitle = `Historical Cycle ${cycleNumber}`;
-    } else if (cycleType === 'historical' && !cycleNumber) {
-      query = {
-        groupId: req.groupId,
-        $or: [
-          { archived: true },
-          { cycleNumber: { $exists: true, $ne: null } }
-        ]
-      };
+      const cycleNum = Number(cycleNumber);
+      if (!Number.isInteger(cycleNum) || cycleNum <= 0) {
+        return res.status(400).json({ error: 'cycleNumber must be a positive integer' });
+      }
+      scope = { ...req.groupScope, archived: true, cycleNumber: cycleNum };
+      reportTitle = `Historical Cycle ${cycleNum}`;
+    } else if (cycleType === 'historical') {
+      scope = { ...req.groupScope, archived: true };
       reportTitle = 'All Historical Data';
     } else {
       return res.status(400).json({ error: 'Invalid cycle parameters' });
     }
 
-    let data = [];
-    let filename = '';
-
+    let built;
     switch (reportType) {
-      case 'loans':
-        data = await generateLoansReportData(query);
-        filename = `${reportTitle.toLowerCase().replace(/ /g, '_')}_loans.csv`;
+      case 'loans': {
+        const loans = await Loan.find(scope).populate('userId', 'name');
+        built = buildLoansReport(loans);
         break;
-      case 'savings':
-        data = await generateSavingsReportData(query);
-        filename = `${reportTitle.toLowerCase().replace(/ /g, '_')}_savings.csv`;
+      }
+      case 'savings': {
+        const savings = await Saving.find(scope).populate('userId', 'name');
+        built = buildSavingsReport(savings);
         break;
-      case 'transactions':
-        data = await generateTransactionsReportData(query);
-        filename = `${reportTitle.toLowerCase().replace(/ /g, '_')}_transactions.csv`;
+      }
+      case 'transactions': {
+        const { type } = req.query;
+        if (type && !Object.keys(TRANSACTION_TYPE_LABELS).includes(type)) {
+          return res.status(400).json({ error: 'Invalid transaction type' });
+        }
+        const transactions = await Transaction.find(scope)
+          .populate('userId', 'name')
+          .sort({ createdAt: -1 });
+        built = buildTransactionsReport(transactions, { type });
         break;
+      }
       default:
         return res.status(400).json({ error: 'Invalid report type' });
     }
@@ -77,22 +77,21 @@ exports.generateEnhancedReport = async (req, res) => {
     const format = req.query.format || 'json';
 
     if (format === 'csv') {
+      const filename = `${reportTitle.toLowerCase().replace(/ /g, '_')}_${reportType}.csv`;
       const parser = new Parser();
-      const csv = parser.parse(data);
+      const csv = built.rows.length ? parser.parse(built.rows) : '';
       res.setHeader('Content-Type', 'text/csv');
       res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
       return res.send(csv);
-    } else {
-      res.json({
-        data,
-        reportType,
-        cycleType,
-        cycleNumber: cycleNumber || null,
-        reportTitle,
-        recordCount: data.length
-      });
     }
 
+    return res.json({
+      reportType,
+      cycleType,
+      cycleNumber: cycleNumber || null,
+      reportTitle,
+      ...built,
+    });
   } catch (error) {
     res.status(500).json({
       error: 'Failed to generate report',
@@ -100,87 +99,6 @@ exports.generateEnhancedReport = async (req, res) => {
     });
   }
 };
-
-async function generateLoansReportData(query) {
-  const loans = await Loan.find(query).populate('userId', 'name email');
-  const data = [];
-
-  loans.forEach(loan => {
-    if (!loan.installments || loan.installments.length === 0) {
-      data.push({
-        Name: loan.userId?.name || 'N/A',
-        Email: loan.userId?.email || 'N/A',
-        LoanAmount: loan.amount || 0,
-        DurationMonths: loan.durationMonths || 0,
-        Month: 'N/A',
-        Principal: 0,
-        Interest: 0,
-        Total: loan.amount || 0,
-        PaidAmount: 0,
-        Remaining: loan.amount || 0,
-        Paid: false,
-        PaymentDate: '',
-        LateInterest: 0,
-        OverdueFine: 0,
-        EarlyPaymentCharge: 0,
-        LoanCreatedAt: loan.createdAt ? loan.createdAt.toISOString().split('T')[0] : 'N/A',
-        FullyPaid: loan.fullyPaid || false
-      });
-    } else {
-      loan.installments.forEach(installment => {
-        data.push({
-          Name: loan.userId?.name || 'N/A',
-          Email: loan.userId?.email || 'N/A',
-          LoanAmount: loan.amount || 0,
-          DurationMonths: loan.durationMonths || 0,
-          Month: installment.month || 'N/A',
-          Principal: installment.principal || 0,
-          Interest: installment.interest || 0,
-          Total: installment.total || 0,
-          PaidAmount: installment.paidAmount || 0,
-          Remaining: (installment.total || 0) - (installment.paidAmount || 0),
-          Paid: installment.paid || false,
-          PaymentDate: installment.paymentDate ? installment.paymentDate.toISOString().split('T')[0] : '',
-          LateInterest: installment.penalties?.lateInterest || 0,
-          OverdueFine: installment.penalties?.overdueFine || 0,
-          EarlyPaymentCharge: installment.penalties?.earlyPaymentCharge || 0,
-          LoanCreatedAt: loan.createdAt ? loan.createdAt.toISOString().split('T')[0] : 'N/A',
-          FullyPaid: loan.fullyPaid || false
-        });
-      });
-    }
-  });
-
-  return data;
-}
-
-async function generateSavingsReportData(query) {
-  const savings = await Saving.find(query).populate('userId', 'name email');
-  return savings.map(s => ({
-    Name: s.userId?.name || 'N/A',
-    Email: s.userId?.email || 'N/A',
-    Month: s.month || 'N/A',
-    Amount: s.amount || 0,
-    Fine: s.fine || 0,
-    InterestEarned: s.interestEarned || 0,
-    Date: s.date ? s.date.toISOString().split('T')[0] : (s.createdAt ? s.createdAt.toISOString().split('T')[0] : 'N/A'),
-    CycleNumber: s.cycleNumber || 'Historical'
-  }));
-}
-
-async function generateTransactionsReportData(query) {
-  const transactions = await Transaction.find(query)
-    .populate('userId', 'name')
-    .sort({ createdAt: -1 });
-  return transactions.map(t => ({
-    Name: t.userId?.name || 'N/A',
-    Type: t.type || 'N/A',
-    Amount: t.amount || 0,
-    Note: t.note || '',
-    Date: t.createdAt ? t.createdAt.toISOString().split('T')[0] : 'N/A',
-    CycleNumber: t.cycleNumber || 'Historical'
-  }));
-}
 
 // Get available cycles with better formatting
 exports.getAvailableCyclesForReports = async (req, res) => {
@@ -190,14 +108,14 @@ exports.getAvailableCyclesForReports = async (req, res) => {
 
   try {
     const cycleResetTransactions = await Transaction.find({
-      groupId: req.groupId,
+      ...req.groupScope,
       type: 'cycle_reset'
     }).sort({ createdAt: -1 });
 
     const [archivedLoans, archivedSavings, archivedTransactions] = await Promise.all([
-      Loan.find({ groupId: req.groupId, $or: [{ archived: true }, { cycleNumber: { $exists: true, $ne: null } }] }).sort({ createdAt: -1 }),
-      Saving.find({ groupId: req.groupId, $or: [{ archived: true }, { cycleNumber: { $exists: true, $ne: null } }] }).sort({ createdAt: -1 }),
-      Transaction.find({ groupId: req.groupId, $or: [{ archived: true }, { cycleNumber: { $exists: true, $ne: null } }] }).sort({ createdAt: -1 })
+      Loan.find({ ...req.groupScope, $or: [{ archived: true }, { cycleNumber: { $exists: true, $ne: null } }] }).sort({ createdAt: -1 }),
+      Saving.find({ ...req.groupScope, $or: [{ archived: true }, { cycleNumber: { $exists: true, $ne: null } }] }).sort({ createdAt: -1 }),
+      Transaction.find({ ...req.groupScope, $or: [{ archived: true }, { cycleNumber: { $exists: true, $ne: null } }] }).sort({ createdAt: -1 })
     ]);
 
     const allCycleData = new Map();

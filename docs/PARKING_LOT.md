@@ -18,6 +18,9 @@
 | 2026-08-10 | **Exit forfeiture.** A member leaving mid-cycle forfeits all savings; outstanding loans must be settled first. | Grocery Champions constitution §10, §11 | Maps to the `exit: 'forfeit'` policy seam. Champions only. |
 | 2026-08-10 | **Fine catalogue with weekly recurrence.** Named fine types with default amounts, re-applied every week the obligation stays unpaid (K100/week plus 4 named admin infractions). | Grocery Champions constitution §14 | Grace's group has no fines at all, so this is not on the critical path. Maps to a `finePolicy` seam. |
 | 2026-08-10 | **Share-out calculation.** `profitSharingMethod` is stored but never calculated. Not needed for Grace (share-out is off-app), but **still required for Julie Mwamba's December 2026 cycle end** and existential for the SACCO segment. | `docs/plan_configurable_group_rules.md` §6 | Priority unchanged by the grocery work — it was deferred out of that plan's scope, not deprioritised. |
+| 2026-11-11 | **Retire unused report routes.** `/loans/export`, `/loans/export/pdf`, `/savings/export`, `/transactions/export` and `/reports/interest-obligation/loan-interest` are no longer called by the frontend. Remove them with their controller functions and tests. | `docs/build/reports-page-rebuild/plan.md` | Check nothing external uses them first. |
+| 2026-11-11 | **Fines Excel/PDF download.** The Fines card on `/reports` is View-only. | `docs/build/reports-page-rebuild/plan.md` | |
+| 2026-11-11 | **Member access to Interest Obligation and contribution-liability reports.** Officer-only today; decide whether members should see them group-wide like Loans and Savings. | `docs/build/reports-page-rebuild/plan.md` | |
 
 ## Rejected (considered and decided against)
 

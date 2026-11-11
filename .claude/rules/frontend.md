@@ -77,6 +77,11 @@ nothing forced a check against the spec at write time. Concretely:
 - Excel export also frontend-only (xlsx)
 - **Do not** add backend PDF generation routes — this was intentionally moved to frontend
 
+### Reports
+- Every report is defined once in `lib/reportDefinitions.js`. Its View, Excel and PDF all read `GET /reports/enhanced`, built by `mern_vb_backend/utils/reportBuilders.js`. New reports follow the same pattern, never a per-report fetch and export path.
+- Report data never goes in a popup; use `/reports/:key` (`pages/ReportView.jsx`).
+- Excel/PDF buttons live in a white card header (`components/reports/`), never below a table.
+
 ### Component Organisation
 ```
 src/features/loans/        ← loan-related components
