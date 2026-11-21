@@ -1,6 +1,6 @@
 # Plan: Kamesha threshold and forced loans
 
-**Status:** findings written 2026-11-14 (Opus, with William). Under test, no code yet.
+**Status:** findings written 2026-11-14 (Opus, with William). Method confirmed against Uche's November 2026 figure on 2026-11-21. Build is in `docs/plan_kamesha_demo.md`. Q2 and Q4 below are answered (pot is typed in; honorary members are included).
 **Why:** Kamesha Village Bankers (William's own group, about 20 members) agreed on 2026-11-14 to move to Chama360 for the cycle starting January 2027. Before that, the group's two accountants (Uche and one other) have to see the app reproduce what they currently do in Excel. The threshold is the calculation nobody but Uche understands, so it goes first.
 **Sources:** `Kamesha 1st Cycle 2026 Spreadsheet by UC may Forced loans v2.xlsx` ("Forced Loan" sheet), `Kamesha 1st Cycle Payout 2026 Spreadsheet by UC v2-Final.xlsx`, William's November 2026 WhatsApp update, and the constitution (Google Drive, `Kamesha Village Banking/`).
 
@@ -55,12 +55,11 @@ Each member's forced loan is `max(0, T − b_i)`.
 | Test | Uche's T | Exact T | Members forced | Note |
 |---|---|---|---|---|
 | Cycle 1, May 2026 | 31,442.50 | **31,442.62** | 16 of 20 | Uche's figure lends out K1.86 less than the pool. The formula matches; the gap is rounding. |
-| Cycle 2, Nov 2026 (preview) | n/a | ≈ 20,204.25 | 15 of 20 | Uses the November WhatsApp pool and Loan Summary totals as of 14 Nov, **before** the last member's payment. Not final. |
+| Cycle 2, Nov 2026 (final) | 20,100 | **20,099.34 → 20,100** rounded up | 15 of 20 | Pot 125,790.13 = bank 150,456.80 − 24,666.67. Forced loans K125,800 (K9.87 over-lend, accepted). William's `Threshold Calculator-Kamesha.xlsx` gives the same. **Method confirmed 2026-11-21.** |
 
-**Next test (agreed 2026-11-14):** William enters the last member's payment into the cycle 2 sheet and gives it to Claude. Uche calculates the threshold from the same sheet. Compare the two figures:
+The earlier preview figures (20,204.25, then 20,334.92) differed only because the pot was estimated from the WhatsApp lines; the method was right.
 
-- Within a few kwacha: the method is confirmed. Write it into the app.
-- Further apart: the difference shows which pool line or borrowing figure the two of us read differently. Ask Uche about that line specifically.
+**Decided 2026-11-21:** the loan officer types the pot directly (it is made up of the bank balance less retained loans, future savings such as William's K1,000 left for December, and overpayments such as Veronique's K400); the threshold is always rounded up. Build plan: `docs/plan_kamesha_demo.md`.
 
 ## 4. Open questions for Uche
 

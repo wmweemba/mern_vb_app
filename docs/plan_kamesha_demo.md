@@ -1,0 +1,166 @@
+# Plan: Kamesha demo (forced loans and automatic penalties)
+
+**Status:** draft 2026-11-21 (Opus, with William). No code yet. Rule decisions taken; one small open item (section 8).
+**Why:** Kamesha Village Bankers moves to Chama360 from January 2027 if its two accountants, Uche and Theresa, are satisfied the app reproduces their Excel. This plan builds what they need to see and a demo group that mirrors Kamesha's real cycle 2 2026 data, so each of them can run the November threshold, forced loans and penalties in the app and check them against their own sheet.
+**Related:** `docs/plan_kamesha_threshold.md` (method and verification), `docs/plan_demo_environment.md` (demo hosting and Clerk), `docs/plan_shareout_calculator.md` (payout, later), `docs/plan_configurable_group_rules.md`.
+**Sources:** constitution (`kamesha edited constitution.docx`), Uche's `Kamesha fORCED Loans Cycle 2 2026 Speadsheet by UC.xlsx`, William's `Threshold Calculator-Kamesha.xlsx`, all on Drive under `Kamesha Village Banking/`.
+
+---
+
+## 1. Decisions taken (William, 2026-11-21)
+
+| # | Decision |
+|---|---|
+| 1 | The loan officer **types in the total available to lend** (the pot). That number drives the threshold. Bank balance and the deductions (retained loans, future savings, overpayments such as Veronique's K400) are shown as optional labelled lines for the record, not computed. |
+| 2 | The threshold is **always rounded up**; the small over-lend is accepted. |
+| 3 | Penalties follow **what the sheets consistently show**, not Uche's verbal explanation. |
+| 4 | Late payment: paid on the Saturday before 14:00 is **late** (K200). Paid after 14:00, or not at all, is **non-payment**: K500 for savings, 15% of the missed scheduled amount for a loan instalment. |
+| 5 | **Any one** of admin, treasurer or loan officer approves penalties, and can waive or change each line. |
+| 6 | Every savings deposit and loan repayment records **exactly when the money arrived** (date and time). |
+| 7 | The Kamesha demo uses **real names and figures**, tied to three new logins (William, Uche, Theresa). Other demos keep the existing demo accounts and fictional data. |
+
+## 2. The rules, as the app will apply them
+
+### 2.1 Threshold and forced loans (verified)
+
+- `b_i` = everything member *i* has borrowed this cycle (all loans, including repaid ones). The pot `P` is typed in.
+- Solve `Σ max(0, T − b_i) = P` exactly, then round `T` **up** to the group's rounding step (default K1).
+- Forced loan = `max(0, T − b_i)`; a real 1-month loan at the group's interest rate (10%).
+- Honorary members are included (Veronique and Theresa both received forced loans in November).
+- **November 2026 check:** pot 125,790.13 (bank 150,456.80 − 24,666.67) → exact T 20,099.34 → **20,100**, 15 of 20 members, forced loans K125,800, interest K12,580. Matches Uche's sheet and William's calculator exactly.
+
+### 2.2 Payment timing (constitution 7.5, 7.8, 8.15, 9.3)
+
+Meeting: second Saturday of the month. For each meeting, a payment's `receivedAt` falls in one band:
+
+| Band | When | Consequence |
+|---|---|---|
+| On time | up to Friday 23:59 before the meeting | none |
+| Late | Saturday 00:00 to 13:59 | K200 **per late item**: late savings K200, late loan repayment another K200 (9.2.7) |
+| Non-payment | Saturday 14:00 onwards, or not paid | savings: K500 instead of K200 (9.2.3); loan instalment: 15% of the unpaid scheduled amount instead of K200 (9.2.6) |
+
+**Where the times come from.** Bank statements give dates only, but mobile money credits carry the time in their reference: `MP261114.0524` is 14 Nov 2026 at 05:24. EFT and branch deposits have no time; a Saturday credit without a time needs the officer to pick a band.
+
+### 2.3 Missed or short loan instalment (from every sheet)
+
+- Penalty = **15% × (scheduled payment − amount paid by the cutoff)**. Seen on Katongo, Sampa, Brenda, Idah, Mpanga and Patricia Ngandu, with the same formula on each.
+- The penalty is owed by the member on top of the loan. **The schedule is not recalculated**: later scheduled payments stay as first set (Katongo, Brenda, Sampa, Patricia Ngandu). Mpanga's sheet, which re-spreads the balance over the remaining months, is the one exception and is not followed.
+- **Interest each month = 10% of last month's closing balance, leaving out the penalty added last month** (Uche's formula `(previous balance − previous penalty) × 10%`). Decided 2026-11-21 as the rule most consistent with the sheets:
+  - For a loan paid on time it gives exactly the scheduled interest, so every on-time loan in both cycles agrees.
+  - After a miss it matches all 7 later months on Idah, Patricia Ngandu and Mpanga.
+  - It does **not** match Katongo's, Brenda's and Sampa's month after a miss, where the scheduled interest was typed in by hand: K456.67 vs K1,004.67, K750 vs K1,650, K1,000 vs K1,100.
+  - Consequence to explain: a penalty starts earning interest from the second month after it is charged. To confirm with Uche and Theresa at the demo.
+- So a scheduled loan in arrears stops following its printed interest; the principal instalments stay as scheduled.
+
+### 2.4 Other charges
+
+- Loan not cleared by the end of its schedule: K1,000 (8.8). Proposed in the review for the month after the last instalment.
+- Early full repayment: K200 (8.9). Already a setting (`earlyPaymentCharge`).
+- Meeting fines (K50, K300, K10) stay **manual fines**, entered by officers as today.
+
+### 2.5 Savings interest (constitution 7.7, Uche's sheet)
+
+Each deposit earns `deposit × 10% × months left in the cycle`, counting its own month: a July deposit ×5 (for a December payout), November ×1, December ×0. Katongo's July K5,000 earns K2,500. The app today applies 10% once.
+
+### 2.6 Loan term by amount (constitution 8.6 table)
+
+K0–2,000: 1 month. K2,001–5,000: 2. K5,001–19,999: 3. K20,000+: 4. The app sets `durationMonths` from this table when a loan is created; the officer can still change it.
+
+## 3. What exists today
+
+- Scheduled reducing-balance loans with `installments[]` (equal principal, 10% on declining balance) match Kamesha's schedule.
+- `installments[].penalties` and `latePenaltyRate`, `overdueFineAmount`, `earlyPaymentCharge` exist in settings, but nothing calculates late penalties.
+- `Fine` already supports `loanId` and `installmentMonth`, unpaid/paid, cancel. Fines credit the bank only when paid (non-negotiable, unchanged).
+- Savings have a `date` (no time). Loan repayments (`POST /payment/repayment`) record no received date at all, only `createdAt`.
+- The threshold controller's formula is wrong for Kamesha, and `pages/Thresholds.jsx` is a stub.
+- Month-End Interest (preview, then confirmed run) is the pattern the penalty review copies.
+
+## 4. Build
+
+Each phase is a separate unit. Opus reviews every phase that touches money (A, C, D, E).
+
+### Phase A: settings (small, schema)
+
+Add to `GroupSettings`, all defaulting to today's behaviour so no existing group changes:
+
+- `policies.forcedBorrowing: 'none' | 'threshold'`, `thresholdRoundingStep` (default 1, always rounds up).
+- `policies.savingsInterest: 'flat_once' | 'time_weighted'`.
+- `loanTermByAmount: [{ maxAmount, months }]` (empty means use `defaultLoanDuration`).
+- `penaltyRules`: `enabled`, `meetingRule` (`{ weekday: 6, nth: 2 }`), `paymentDeadline` (`friday_before 23:59`), `nonPaymentCutoff` (`14:00` meeting day), `latePaymentFee` 200, `missedSavingsFine` 500, `missedInstalmentRate` 15, `endOfScheduleFine` 1000.
+
+### Phase B: payment timestamps
+
+- `receivedAt` (date and time) on Savings, loan repayments (installment and Transaction) and fine payments. The UI asks "When did the money arrive?" with a date and time picker defaulting to now.
+- Existing records: treat `receivedAt` as missing and fall back to `date`/`createdAt`; no backfill migration.
+- `receivedAt` is used for penalty bands only. Cycle and month assignment stay as they are.
+
+### Phase C: penalty review (propose, approve, apply)
+
+1. **Run**: after a meeting, an officer opens *Penalty review* for that meeting date (prefilled from `meetingRule`). The app computes proposed lines for every member from the bands in 2.2 and the rules in 2.3–2.4. One review per group per meeting date, so a re-run refreshes the draft and never doubles up.
+2. **Review**: each line shows member, kind (late fee, missed savings, missed instalment, schedule overrun), the basis (scheduled amount, paid, when it arrived) and the proposed amount. Admin, treasurer or loan officer can **approve**, **edit** (new amount plus a required reason) or **waive** (reason required). Every decision records who and when.
+3. **Apply**: one confirmed action applies all approved lines inside one MongoDB session. Each becomes an unpaid `Fine` (instalment penalties carry `loanId` and `installmentMonth`). Nothing touches the bank balance until the fine is paid, as today.
+4. Members see their own applied penalties.
+
+New model `PenaltyReview { groupId, cycleNumber, meetingDate, status: draft|applied, lines[] }`. Applied reviews are frozen.
+
+### Phase D: threshold and forced loans
+
+1. **Threshold page** (replaces the stub; visible when `forcedBorrowing = 'threshold'`). The loan officer types the pot. Optional labelled lines (bank balance, retained loans, future savings, overpayments) are notes only. The app lists each member's borrowing this cycle, solves T exactly, rounds up, and shows each member's forced loan, its interest and the over-lend. Officers can untick a member to exclude them (for example a new member not yet eligible). PDF/Excel export in the layout of Uche's Loan Summary sheet.
+2. **Save** as a frozen snapshot: rewrite `models/Threshold.js` to hold the cycle, pot, note lines, exact and rounded T, and the member list.
+3. **Issue forced loans**: one confirmed action creates a 1-month loan (flagged `forced: true`) for each member with a forced amount, inside one session, with `Transaction`s and the bank balance check, the same as a normal disbursement.
+4. Retire the old `createThreshold` formula and `getThresholdDefaulters`.
+
+### Phase E: savings interest and loan terms
+
+- Time-weighted savings interest per 2.5 when `policies.savingsInterest = 'time_weighted'`. Shown per member so it can be ticked against the "Interest Earned" column.
+- Loan term table per 2.6.
+- Arrears interest per 2.3, behind a setting (`policies.arrearsInterest: 'schedule' | 'previous_balance'`, default `'schedule'` = today). Touches `loanCalculator.js` territory: Opus writes this unit's brief, and the financial audit runs before it ships.
+
+### Phase F: the Kamesha demo group
+
+- **Where:** the existing demo environment (`demo.chama360.nxhub.online`, demo Clerk instance, Atlas). Demo has Auto Deploy off, so it is redeployed by hand after phases A–E merge.
+- **Accounts:** three demo-Clerk username/password logins, all in the Kamesha group only. Proposed roles: William admin, Uche loan officer, Theresa treasurer (to confirm). The 17 other members are profiles without logins.
+- **Data:** a one-off extraction turns Uche's workbook into a JSON fixture kept on Drive, **not in the repo** (real members' finances; `scripts/` ships to production). A new `scripts/seedGroupFromFixture.js --groupId <id> --file <json> [--wipe] --apply` loads it through the real helpers in one session, with the production guard like `seedDemoGroup.js`.
+- **History is copied, not recalculated:** every past interest charge and penalty is loaded exactly as the sheet shows it, so the app's balances match the sheet to the ngwee for July to November. The arrears interest rule (2.3) only applies from December onward.
+- **State seeded:** cycle 2 2026, July to October complete (savings, loans, repayments, penalties and fines as charged), and **November payments recorded with their real arrival times, but the November penalty review not yet run and no forced loans issued**. The bank balance must come out at K150,456.80; any gap is posted as one labelled opening balance (cycle 1 carry-over) and investigated if it isn't explained.
+- **Check before handing over:** `auditBankBalance.js` clean for the group, and a comparison script prints app vs sheet for every member: savings, savings interest, loan balance, penalties. Every difference gets explained or fixed before the accountants see it.
+- **Reset:** `--wipe --apply` restores the "before November" state so each accountant can run it fresh.
+
+## 5. The walkthrough for Uche and Theresa
+
+1. Open Members, Savings and Loans and tick them against the sheet.
+2. Run the November **penalty review**, compare each line with what the group actually charged (for example Patricia Mwale's K200 + K360), approve, waive or edit, then apply.
+3. Open **Threshold**, enter the pot 125,790.13, and check for K20,100 and the 15 forced loans; export and compare with the Loan Summary sheet.
+4. **Issue forced loans**, then check December's schedule and interest for a forced member.
+5. Reset, and the next accountant does the same.
+
+## 6. Order of work
+
+1. Done 2026-11-21: D1, D2, roles, and November arrival times (bank statements to 14 Nov plus William's notes on Katongo, Edna and Patricia Mwale).
+2. Phase A + B (Sonnet, Opus review).
+3. Phase D (Sonnet, Opus review). This is the most important one for the accountants, so it goes before C.
+4. Phase C (Sonnet, Opus review).
+5. Phase E (Sonnet).
+6. Phase F: fixture, seed, logins, demo redeploy, comparison clean (Opus checks).
+7. Dry run with William, then Uche, then Theresa.
+
+Payout (`plan_shareout_calculator.md`) follows after the demo; it is not needed for the walkthrough.
+
+## 7. Risks
+
+| Risk | Mitigation |
+|---|---|
+| Demo numbers differ from the sheets because of the sheets' own inconsistencies (2.3) | The comparison script lists each difference; William decides per item before the walkthrough, and differences are explained to the accountants up front, not discovered by them. |
+| Real member data in the shared Atlas dev database | Accepted by William. Fixture stays out of the repo; the Kamesha logins see only Kamesha. |
+| A penalty run applied twice | One review per meeting date; apply is one-shot and frozen. |
+| Settings change behaviour for existing groups | Every new setting defaults to today's behaviour. |
+
+## 8. Decisions and open items
+
+- **D1 (decided 2026-11-21, confirmed by William):** Uche's formula (2.3) is the rule for every missed or short payment from now on. Katongo, Brenda and Sampa's hand-typed months are treated as the exceptions. Can still be revisited with the accountants at the demo.
+- **D2 (decided 2026-11-21):** K200 per late item; after 14:00 the K500 / 15% replaces it.
+- **Roles for the demo (agreed):** William admin, Uche loan officer, Theresa treasurer.
+- **November 2026 cases for the walkthrough** (meeting Saturday 14 Nov, deadline Friday 13 Nov 23:59):
+  - Katongo paid K3,750 at 05:24 and K2,835 at 05:34 on the Saturday: late, so the review proposes K200 (savings) + K200 (loan). Edna also paid on the Saturday morning: same. Uche's sheet records no K200s for either in November (**O1**).
+  - Patricia Mwale paid after the meeting: the review proposes K500 (savings) + K360 (15% of her K2,400 instalment). The group accepted K200 + K360 = K560 because of poor network coverage. This is the walkthrough's example of an approver **editing** a line with a reason.
+- **O1.** Were Katongo and Edna actually charged the K200s? If not, they are the walkthrough's example of a **waiver**.
