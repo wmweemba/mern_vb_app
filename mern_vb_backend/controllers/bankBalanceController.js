@@ -50,7 +50,7 @@ exports.updateBankBalance = async (amount, groupId, session = null) => {
 exports.getTotalFines = async (req, res) => {
   try {
     const result = await Fine.aggregate([
-      { $match: { ...req.groupScope, paid: false, archived: { $ne: true } } },
+      { $match: { ...req.groupScope, paid: false, cancelled: { $ne: true }, archived: { $ne: true } } },
       { $group: { _id: null, totalFines: { $sum: '$amount' } } }
     ]);
     const totalFines = result[0]?.totalFines || 0;

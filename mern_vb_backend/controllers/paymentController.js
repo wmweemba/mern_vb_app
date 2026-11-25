@@ -219,11 +219,33 @@ exports.repayment = async (req, res) => {
 };
 
 exports.payout = async (req, res) => {
-  const { userId, amount, note } = req.body;
+  const { userId, username, amount, note } = req.body;
   try {
-    await updateBankBalance(-amount, req.groupId);
-    await logTransaction({ userId, type: 'payout', amount, note, groupId: req.groupId });
-    res.json({ message: 'Payout recorded', amount });
+    const paymentAmount = Number(amount);
+    if (amount === undefined || amount === null || amount === '' || !Number.isFinite(paymentAmount) || paymentAmount <= 0) {
+      return res.status(400).json({ error: 'Amount must be a number above 0' });
+    }
+
+    // The payout form sends `username`; other callers may send `userId`. Either way the
+    // member must belong to this group (the Transaction needs one).
+    let member;
+    if (username) {
+      member = await GroupMember.findOne({ name: username, ...req.groupScope, active: true, deletedAt: null });
+    } else if (userId && mongoose.isValidObjectId(userId)) {
+      member = await GroupMember.findOne({ _id: userId, ...req.groupScope, deletedAt: null });
+    }
+    if (!member) return res.status(400).json({ error: 'Member not found' });
+
+    const session = await mongoose.startSession();
+    try {
+      await session.withTransaction(async () => {
+        await updateBankBalance(-paymentAmount, req.groupId, session);
+        await logTransaction({ userId: member._id, type: 'payout', amount: paymentAmount, note, groupId: req.groupId }, session);
+      });
+    } finally {
+      await session.endSession();
+    }
+    res.json({ message: 'Payout recorded', amount: paymentAmount });
   } catch (err) {
     res.status(500).json({ error: 'Failed to record payout', details: err.message });
   }
@@ -257,32 +279,45 @@ exports.payFine = async (req, res) => {
     } catch (err) {
       return res.status(err.status || 400).json({ error: err.message });
     }
-    const fine = await Fine.findOne({ _id: fineId, ...req.groupScope });
-    if (!fine) return res.status(404).json({ error: 'Fine not found' });
-    if (fine.paid) return res.status(400).json({ error: 'Fine already paid' });
-    fine.paid = true;
-    fine.paidAt = new Date();
-    if (receivedAt) fine.receivedAt = receivedAt;
-    const transaction = await logTransaction({
-      userId: fine.userId,
-      type: 'fine',
-      amount: fine.amount,
-      note: fine.note || 'Fine payment',
-      groupId: req.groupId,
-      receivedAt,
-    });
-    fine.paymentTransactionId = transaction?._id;
-    await fine.save();
-    await updateBankBalance(fine.amount, req.groupId);
+
+    // One transaction: the fine is re-read inside it (so two simultaneous payments of the
+    // same fine cannot both succeed), and the fine, its Transaction and the bank balance
+    // commit together. The response is sent after the commit.
+    const session = await mongoose.startSession();
+    let fine;
+    try {
+      await session.withTransaction(async () => {
+        fine = await Fine.findOne({ _id: fineId, ...req.groupScope }).session(session);
+        if (!fine) throw Object.assign(new Error('Fine not found'), { status: 404 });
+        if (fine.cancelled) throw Object.assign(new Error('Fine has been cancelled'), { status: 400 });
+        if (fine.paid) throw Object.assign(new Error('Fine already paid'), { status: 400 });
+        fine.paid = true;
+        fine.paidAt = new Date();
+        if (receivedAt) fine.receivedAt = receivedAt;
+        const transaction = await logTransaction({
+          userId: fine.userId,
+          type: 'fine',
+          amount: fine.amount,
+          note: fine.note || 'Fine payment',
+          groupId: req.groupId,
+          receivedAt,
+        }, session);
+        fine.paymentTransactionId = transaction?._id;
+        await fine.save({ session });
+        await updateBankBalance(fine.amount, req.groupId, session);
+      });
+    } finally {
+      await session.endSession();
+    }
     res.json({ message: 'Fine paid successfully', fine });
   } catch (err) {
-    res.status(500).json({ error: 'Failed to pay fine', details: err.message });
+    res.status(err.status || 500).json({ error: err.status ? err.message : 'Failed to pay fine', details: err.message });
   }
 };
 
 exports.getUnpaidFines = async (req, res) => {
   try {
-    const fines = await Fine.find({ ...req.groupScope, paid: false })
+    const fines = await Fine.find({ ...req.groupScope, paid: false, cancelled: { $ne: true } })
       .populate('userId', 'name');
     res.json(fines);
   } catch (err) {
@@ -344,8 +379,9 @@ exports.voidFine = async (req, res) => {
 
   const session = await mongoose.startSession();
   try {
+    let fine;
     await session.withTransaction(async () => {
-      const fine = await Fine.findOne({ _id: fineId, ...req.groupScope }).session(session);
+      fine = await Fine.findOne({ _id: fineId, ...req.groupScope }).session(session);
       if (!fine) throw Object.assign(new Error('Fine not found'), { status: 404 });
       if (fine.cancelled) throw Object.assign(new Error('Fine is already cancelled'), { status: 400 });
 
@@ -365,9 +401,9 @@ exports.voidFine = async (req, res) => {
       fine.cancelledAt = new Date();
       fine.cancelReason = cancelReason.trim();
       await fine.save({ session });
-
-      res.json({ message: 'Fine voided successfully', fine });
     });
+    // After the commit, so a client that re-reads straight away sees the change.
+    res.json({ message: 'Fine voided successfully', fine });
   } catch (err) {
     const status = err.status || 500;
     res.status(status).json({ error: err.message || 'Failed to void fine', details: err.message });
@@ -398,8 +434,8 @@ exports.deleteFine = async (req, res) => {
       }
 
       await Fine.findByIdAndDelete(fineId).session(session);
-      res.json({ message: 'Fine deleted successfully' });
     });
+    res.json({ message: 'Fine deleted successfully' });
   } catch (err) {
     const status = err.status || 500;
     res.status(status).json({ error: err.message || 'Failed to delete fine', details: err.message });

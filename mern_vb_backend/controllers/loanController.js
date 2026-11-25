@@ -8,30 +8,43 @@ exports.reverseInstallmentPayment = async (req, res) => {
   if (!allowedRoles.includes(req.user.role)) {
     return res.status(403).json({ error: 'Forbidden: insufficient permissions' });
   }
+  if (!mongoose.isValidObjectId(loanId)) {
+    return res.status(404).json({ error: 'Loan not found' });
+  }
 
   const session = await mongoose.startSession();
 
   try {
+    let result;
     await session.withTransaction(async () => {
       const loan = await Loan.findOne({ _id: loanId, ...req.groupScope }).session(session);
       if (!loan) {
-        throw new Error('Loan not found');
+        throw Object.assign(new Error('Loan not found'), { status: 404 });
+      }
+      if (loan.archived) {
+        throw Object.assign(new Error('Cannot reverse a payment on an archived loan'), { status: 400 });
+      }
+      // Revolving loans have their own reversal route (entries/:entryId/reverse).
+      if (loan.accrualMode === 'revolving') {
+        throw Object.assign(new Error('Revolving loans are reversed from the payment history, not by instalment'), { status: 400 });
       }
 
       const installment = loan.installments.find(inst => inst.month === Number(month));
       if (!installment) {
-        throw new Error('Installment not found');
+        throw Object.assign(new Error('Installment not found'), { status: 404 });
       }
-      if (!installment.paid) {
-        throw new Error('Installment is not marked as paid');
+      // A fully paid instalment, or a part-paid one (paidAmount > 0), can be reversed.
+      if (!installment.paid && !(installment.paidAmount > 0)) {
+        throw Object.assign(new Error('Installment has no payment to reverse'), { status: 400 });
       }
 
-      // Get the amount that was paid for this installment
-      const paidAmount = installment.paidAmount || installment.total;
+      // Take back exactly what was paid. The `|| total` fallback is only for paid rows
+      // recorded before paidAmount existed.
+      const paidAmount = installment.paid ? (installment.paidAmount || installment.total) : installment.paidAmount;
 
       // Validate that paidAmount is reasonable (not corrupted data)
       if (paidAmount > installment.total * 2) {
-        throw new Error(`Cannot reverse: paidAmount (${paidAmount}) appears corrupted for installment total (${installment.total})`);
+        throw Object.assign(new Error(`Cannot reverse: paidAmount (${paidAmount}) appears corrupted for installment total (${installment.total})`), { status: 400 });
       }
 
       // Reverse the payment
@@ -58,14 +71,23 @@ exports.reverseInstallmentPayment = async (req, res) => {
 
       await loan.save({ session });
 
-      res.json({
-        message: `Installment payment reversed successfully - K${paidAmount} refunded`,
-        loan,
-        reversedAmount: paidAmount
-      });
+      // An automatic partial-payment fine on this instalment is not voided here; the
+      // caller is told so it can be voided separately if needed.
+      const linkedFines = await Fine.countDocuments({
+        ...req.groupScope, loanId: loan._id, installmentMonth: installment.month, cancelled: { $ne: true },
+      }).session(session);
+
+      result = { loan, reversedAmount: paidAmount, linkedFines };
+    });
+    // Respond only after the commit has landed.
+    res.json({
+      message: `Installment payment reversed successfully - K${result.reversedAmount} refunded`,
+      loan: result.loan,
+      reversedAmount: result.reversedAmount,
+      linkedFines: result.linkedFines,
     });
   } catch (err) {
-    res.status(500).json({ error: 'Failed to reverse payment', details: err.message });
+    res.status(err.status || 500).json({ error: err.status ? err.message : 'Failed to reverse payment', details: err.message });
   } finally {
     await session.endSession();
   }
@@ -196,6 +218,7 @@ exports.reverseRevolvingPayment = async (req, res) => {
 const Loan = require('../models/Loans');
 const GroupMember = require('../models/GroupMember');
 const Savings = require('../models/Savings');
+const Fine = require('../models/Fine');
 const Transaction = require('../models/Transaction');
 const { resolveLoanAccrualStrategy, resolveLoanAccrualKey, resolveLoanAccrualStrategyForLoan } = require('../utils/strategies/loanAccrual');
 const { logTransaction } = require('./transactionController');
