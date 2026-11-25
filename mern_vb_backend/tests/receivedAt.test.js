@@ -416,7 +416,7 @@ describe('savings edit: receivedAt correction', () => {
 });
 
 describe('group settings route is admin-only', () => {
-  test('a non-admin gets 403 and nothing changes', async () => {
+  test('the PUT guard rejects non-admin roles with 403 and lets admin through', async () => {
     const groupSettingsRouter = require('../routes/groupSettings');
     // The route's own role guard (the shared resolveGroup mock always yields an admin).
     const layer = groupSettingsRouter.stack.find(l => l.route && l.route.path === '/' && l.route.methods.put);
