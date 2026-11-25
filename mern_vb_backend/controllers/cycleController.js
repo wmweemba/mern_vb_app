@@ -11,6 +11,7 @@ const GroupFund = require('../models/GroupFund');
 const GroupMember = require('../models/GroupMember');
 const GroupSettings = require('../models/GroupSettings');
 const Cycle = require('../models/Cycle');
+const MemberCredit = require('../models/MemberCredit');
 const { openCycle } = require('../utils/cycleHelpers');
 
 // Begin new cycle - Reset all balances and generate backup reports
@@ -27,6 +28,9 @@ exports.beginNewCycle = async (req, res) => {
 
     let responsePayload;
     await session.withTransaction(async () => {
+      // Unused member credit must be paid out before the cycle can close.
+      await assertNoCreditOutstanding(req.groupId, session);
+
       const cycleEndDate = new Date();
       const openCycleDoc = await Cycle.findOne({ groupId: req.groupId, status: 'open' }).session(session);
       // Groups that predate Phase 5 have no Cycle document yet — fall back to the
@@ -75,6 +79,9 @@ exports.beginNewCycle = async (req, res) => {
     res.json(responsePayload);
 
   } catch (error) {
+    if (error.creditHolders) {
+      return res.status(409).json({ error: error.message, details: error.message, members: error.creditHolders });
+    }
     res.status(error.status || 500).json({
       error: 'Failed to begin new cycle',
       details: error.message
@@ -83,6 +90,22 @@ exports.beginNewCycle = async (req, res) => {
     session.endSession();
   }
 };
+
+async function assertNoCreditOutstanding(groupId, session) {
+  const rows = await MemberCredit.find({ groupId, archived: { $ne: true } }).session(session);
+  const totals = new Map();
+  for (const r of rows) totals.set(String(r.userId), (totals.get(String(r.userId)) || 0) + r.amount);
+  const holders = [...totals].filter(([, v]) => v > 0.005);
+  if (!holders.length) return;
+  const members = await GroupMember.find({ _id: { $in: holders.map(([id]) => id) }, groupId }).select('name').session(session);
+  const names = new Map(members.map(m => [String(m._id), m.name]));
+  const list = holders.map(([userId, v]) => ({ userId, name: names.get(userId) || 'Unknown member', balance: +v.toFixed(2) }))
+    .sort((a, b) => a.name.localeCompare(b.name));
+  const error = new Error(`Pay out member credit before starting a new cycle: ${list.map(m => `${m.name} K${m.balance}`).join(', ')}`);
+  error.status = 409;
+  error.creditHolders = list;
+  throw error;
+}
 
 // json2csv throws "Data should not be empty or the \"fields\" option should be
 // included" when handed an empty array, which made beginNewCycle fail outright for
@@ -186,6 +209,7 @@ async function archiveCurrentCycleData(cycleEndDate, cycleNumber, groupId, sessi
     await Transaction.updateMany(filter, update, { session });
     await Contribution.updateMany(filter, update, { session });
     await FundExpense.updateMany(filter, update, { session });
+    await MemberCredit.updateMany(filter, update, { session });
   } catch (error) {
     throw new Error(`Failed to archive cycle data: ${error.message}`);
   }

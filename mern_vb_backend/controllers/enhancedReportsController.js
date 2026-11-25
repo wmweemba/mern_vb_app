@@ -2,10 +2,12 @@ const { Parser } = require('json2csv');
 const Loan = require('../models/Loans');
 const Saving = require('../models/Savings');
 const Transaction = require('../models/Transaction');
+const MemberCredit = require('../models/MemberCredit');
 const {
   buildLoansReport,
   buildSavingsReport,
   buildTransactionsReport,
+  buildMemberCreditReport,
   TRANSACTION_TYPE_LABELS,
 } = require('../utils/reportBuilders');
 
@@ -57,6 +59,13 @@ exports.generateEnhancedReport = async (req, res) => {
       case 'savings': {
         const savings = await Saving.find(scope).populate('userId', 'name');
         built = buildSavingsReport(savings);
+        break;
+      }
+      case 'credit': {
+        // Unlike the other reports, a member sees only their own credit.
+        const creditScope = req.role === 'member' ? { ...scope, userId: req.memberId } : scope;
+        const rows = await MemberCredit.find(creditScope).populate('userId', 'name');
+        built = buildMemberCreditReport(rows);
         break;
       }
       case 'transactions': {

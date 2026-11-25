@@ -55,7 +55,14 @@ exports.reverseInstallmentPayment = async (req, res) => {
       installment.payments = [];
       installment.penalties = { lateInterest: 0, overdueFine: 0, earlyPaymentCharge: 0 };
 
-      await updateBankBalance(-paidAmount, req.groupId, session);
+      // Credit that paid for part of this instalment goes back to the member; the bank
+      // only gives back the cash part.
+      const creditRestored = await restoreApplied({
+        groupScope: req.groupScope, groupId: req.groupId,
+        match: { sourceType: 'loan', sourceId: loan._id, installmentMonth: installment.month },
+        recordedBy: req.memberId, note: `Instalment reversed: Month ${month}`, session,
+      });
+      await updateBankBalance(creditRestored ? -+(paidAmount - creditRestored).toFixed(2) : -paidAmount, req.groupId, session);
 
       await logTransaction({
         userId: loan.userId,
@@ -65,6 +72,12 @@ exports.reverseInstallmentPayment = async (req, res) => {
         referenceId: loanId,
         groupId: req.groupId
       }, session);
+      if (creditRestored) {
+        await logTransaction({
+          userId: loan.userId, type: 'credit_applied', amount: creditRestored, referenceId: loan._id,
+          note: `K${creditRestored} of credit returned: instalment reversed.`, groupId: req.groupId,
+        }, session);
+      }
 
       loan.fullyPaid = false;
 
@@ -76,7 +89,10 @@ exports.reverseInstallmentPayment = async (req, res) => {
         ...req.groupScope, loanId: loan._id, installmentMonth: installment.month, cancelled: { $ne: true },
       }).session(session);
 
-      result = { loan, reversedAmount: paidAmount, linkedFines };
+      // An overpayment kept as credit is not undone by reversing an instalment.
+      const overpaymentKept = await standingOverpayment(req.groupScope, loan._id, session);
+
+      result = { loan, reversedAmount: paidAmount, linkedFines, creditRestored, overpaymentKept };
     });
     // Respond only after the commit has landed.
     res.json({
@@ -84,6 +100,8 @@ exports.reverseInstallmentPayment = async (req, res) => {
       loan: result.loan,
       reversedAmount: result.reversedAmount,
       linkedFines: result.linkedFines,
+      ...(result.creditRestored ? { creditRestored: result.creditRestored } : {}),
+      ...(result.overpaymentKept ? { overpaymentKept: result.overpaymentKept } : {}),
     });
   } catch (err) {
     res.status(err.status || 500).json({ error: err.status ? err.message : 'Failed to reverse payment', details: err.message });
@@ -175,7 +193,18 @@ exports.reverseRevolvingPayment = async (req, res) => {
         originalTx = candidates[0];
       }
 
-      await updateBankBalance(-r.totalPaid, req.groupId, session);
+      const creditRestored = await restoreApplied({
+        groupScope: req.groupScope, groupId: req.groupId,
+        match: { sourceType: 'loan', sourceId: loan._id, transactionId: originalTx._id },
+        recordedBy: req.memberId, note: `Payment reversed: ${reason}`, session,
+      });
+      await updateBankBalance(creditRestored ? -+(r.totalPaid - creditRestored).toFixed(2) : -r.totalPaid, req.groupId, session);
+      if (creditRestored) {
+        await logTransaction({
+          userId: loan.userId, type: 'credit_applied', amount: creditRestored, referenceId: loan._id,
+          note: `K${creditRestored} of credit returned: loan payment reversed.`, groupId: req.groupId,
+        }, session);
+      }
 
       const offsettingTx = await logTransaction({
         userId: loan.userId,
@@ -202,7 +231,13 @@ exports.reverseRevolvingPayment = async (req, res) => {
 
       await loan.save({ session });
 
-      result = { message: 'Payment reversed successfully', loan, reversed: r };
+      const overpaymentKept = await standingOverpayment(req.groupScope, loan._id, session);
+
+      result = {
+        message: 'Payment reversed successfully', loan, reversed: r,
+        ...(creditRestored ? { creditRestored } : {}),
+        ...(overpaymentKept ? { overpaymentKept } : {}),
+      };
     });
 
     res.json(result);
@@ -219,6 +254,7 @@ const GroupMember = require('../models/GroupMember');
 const Savings = require('../models/Savings');
 const Fine = require('../models/Fine');
 const { lockMember } = require('../utils/memberGuard');
+const { restoreApplied, standingOverpayment } = require('../utils/memberCredit');
 const Transaction = require('../models/Transaction');
 const { resolveLoanAccrualStrategy, resolveLoanAccrualKey, resolveLoanAccrualStrategyForLoan } = require('../utils/strategies/loanAccrual');
 const { logTransaction } = require('./transactionController');
