@@ -59,7 +59,8 @@ exports.getOwnCredit = async (req, res) => {
   } catch (err) { sendError(res, err, 'Failed to fetch credit'); }
 };
 
-// GET /api/member-credit  - balances of every member holding credit (officers)
+// GET /api/member-credit  - every member with credit history this cycle, with the
+// balance (which may be zero, so the history stays reachable) (officers)
 exports.getBalances = async (req, res) => {
   try {
     if (!OFFICERS.includes(req.user.role)) throw fail(403, 'Forbidden: insufficient permissions');
@@ -71,7 +72,7 @@ exports.getBalances = async (req, res) => {
       cur.balance = round2(cur.balance + r.amount);
       byMember.set(id, cur);
     }
-    res.json([...byMember.values()].filter(m => Math.abs(m.balance) > EPS).sort((a, b) => a.name.localeCompare(b.name)));
+    res.json([...byMember.values()].sort((a, b) => a.name.localeCompare(b.name)));
   } catch (err) { sendError(res, err, 'Failed to fetch credit balances'); }
 };
 

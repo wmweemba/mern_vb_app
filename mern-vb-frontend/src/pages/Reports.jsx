@@ -16,11 +16,19 @@ const Reports = () => {
   const [busy, setBusy] = useState({ key: '', format: '' });
   const [error, setError] = useState('');
   const [showFinesModal, setShowFinesModal] = useState(false);
+  // The credit report only appears once the group (or this member) has credit history.
+  const [hasCredit, setHasCredit] = useState(false);
   const [interestObligation, setInterestObligation] = useState(null);
   const [contributionLiability, setContributionLiability] = useState(null);
 
   const isOfficer = ['admin', 'loan_officer', 'treasurer'].includes(user?.role);
   const groupName = user?.groupName;
+
+  useEffect(() => {
+    axios.get(`${API_BASE_URL}/reports/enhanced?reportType=credit&cycleType=current&format=json`)
+      .then(res => setHasCredit((res.data?.rows?.length || 0) > 0))
+      .catch(() => setHasCredit(false));
+  }, []);
 
   useEffect(() => {
     if (!isOfficer) return;
@@ -62,7 +70,7 @@ const Reports = () => {
       <h1 className="text-2xl font-bold mb-4 text-text-primary">Reports</h1>
 
       <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-        {Object.entries(REPORTS).map(([key, def]) => (
+        {Object.entries(REPORTS).filter(([key]) => key !== 'credit' || hasCredit).map(([key, def]) => (
           <ReportCard
             key={key}
             title={def.title}

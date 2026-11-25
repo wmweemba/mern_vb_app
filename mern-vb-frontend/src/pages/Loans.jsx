@@ -5,6 +5,7 @@ import SlideoverDrawer from '../components/ui/SlideoverDrawer';
 import axios from 'axios';
 import { useAuth } from '../store/auth';
 import { API_BASE_URL } from '../lib/utils';
+import { reversalNotice } from '../lib/memberCredit';
 import { Accordion, AccordionItem, AccordionTrigger, AccordionContent } from '../components/ui/accordion';
 import { Dialog, DialogTrigger, DialogContent, DialogHeader, DialogTitle, DialogFooter } from '../components/ui/dialog';
 import { FaMoneyBillWave, FaCalendarAlt, FaCheckCircle, FaTimesCircle, FaInfoCircle } from 'react-icons/fa';
@@ -39,7 +40,7 @@ const PAYMENT_ENTRY_TYPES = ['interest_charge', 'interest_payment', 'principal_p
 
 // Revolving loans have no installment schedule — a running ledger of entries is the
 // single source of truth (docs/plan_configurable_group_rules.md Phase 2).
-const RevolvingLedger = ({ loan, user, onReversed }) => {
+const RevolvingLedger = ({ loan, user, onReversed, onNotice }) => {
   const principalBalance = loan.principalBalance || 0;
   const interestOutstanding = loan.interestOutstanding || 0;
   const entries = [...(loan.entries || [])].sort((a, b) => new Date(a.date) - new Date(b.date));
@@ -87,7 +88,9 @@ const RevolvingLedger = ({ loan, user, onReversed }) => {
     setReverseLoading(true);
     setReverseError('');
     try {
-      await axios.put(`${API_BASE_URL}/loans/${loan._id}/entries/${reversingEntry._id}/reverse`, { cancelReason });
+      const res = await axios.put(`${API_BASE_URL}/loans/${loan._id}/entries/${reversingEntry._id}/reverse`, { cancelReason });
+      const notice = reversalNotice(res.data);
+      if (onNotice) onNotice(notice);
       setReversingEntry(null);
       setCancelReason('');
       if (onReversed) onReversed();
@@ -216,6 +219,8 @@ const Loans = () => {
   const [reverseLoading, setReverseLoading] = useState(false);
   const [reverseError, setReverseError] = useState('');
   const [reverseNotice, setReverseNotice] = useState('');
+  // Shown on the page: the ledger that raised it is re-rendered by the refresh.
+  const [pageNotice, setPageNotice] = useState('');
   useEffect(() => { setReverseNotice(''); setReverseError(''); }, [reversing.loan, reversing.month]);
   const [deletingLoan, setDeletingLoan] = useState(null);
   const [deleteLoading, setDeleteLoading] = useState(false);
@@ -311,6 +316,12 @@ const Loans = () => {
 
       {loading && <div className="text-text-secondary text-sm">Loading...</div>}
       {error && <div className="text-status-overdue-text text-sm">{error}</div>}
+      {pageNotice && (
+        <div role="status" className="flex items-start justify-between gap-3 bg-status-pending-bg text-status-pending-text text-sm rounded-md px-3 py-2">
+          <span>{pageNotice}</span>
+          <button type="button" onClick={() => setPageNotice('')} className="text-xs font-semibold underline">Dismiss</button>
+        </div>
+      )}
 
       {!loading && !error && (
         <Accordion type="single" collapsible onValueChange={handleAccordionChange}>
@@ -340,7 +351,7 @@ const Loans = () => {
                     </div>
                   )}
                   {loan.accrualMode === 'revolving' ? (
-                    <RevolvingLedger loan={loan} user={user} onReversed={fetchLoans} />
+                    <RevolvingLedger loan={loan} user={user} onReversed={fetchLoans} onNotice={setPageNotice} />
                   ) : (
                   <div>
                     <div className="flex items-center justify-between mb-2">
@@ -492,9 +503,10 @@ const Loans = () => {
                   try {
                     const res = await axios.put(`${API_BASE_URL}/loans/${reversing.loan._id}/installments/${reversing.month}/reverse`);
                     fetchLoans();
-                    if (res.data?.linkedFines > 0) {
+                    const notice = reversalNotice(res.data);
+                    if (notice) {
                       // Keep the dialog open so the officer sees this before moving on.
-                      setReverseNotice('Payment reversed. A fine is linked to this payment; void it separately if needed.');
+                      setReverseNotice(notice);
                     } else {
                       setReversing({ loan: null, month: null });
                     }

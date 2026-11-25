@@ -197,6 +197,11 @@ async function auditGroup(groupId, groupLabel, models) {
 async function main() {
   const args = parseArgs(process.argv.slice(2));
 
+  // Read-only: stop Mongoose creating collections or indexes for the models loaded
+  // below (a newer model, such as MemberCredit, may not exist in the database yet).
+  mongoose.set('autoIndex', false);
+  mongoose.set('autoCreate', false);
+
   try {
     await mongoose.connect(process.env.MONGODB_URI);
     console.log('🔍 Bank Balance Audit (multi-tenant, read-only)\n');

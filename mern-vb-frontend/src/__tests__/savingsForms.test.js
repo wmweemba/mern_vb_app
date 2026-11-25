@@ -19,7 +19,7 @@ const fillAdd = () => {
   fireEvent.change(screen.getByPlaceholderText('0.00'), { target: { value: '1000' } });
 };
 
-beforeEach(() => { axios.post.mockReset().mockResolvedValue({}); axios.put.mockReset().mockResolvedValue({}); mockRole = 'admin'; });
+beforeEach(() => { axios.get.mockReset().mockResolvedValue({ data: { balance: 0 } }); axios.post.mockReset().mockResolvedValue({}); axios.put.mockReset().mockResolvedValue({}); mockRole = 'admin'; });
 
 describe('AddSavingsForm', () => {
   it('loan officer: no Date field, and no date is sent', async () => {

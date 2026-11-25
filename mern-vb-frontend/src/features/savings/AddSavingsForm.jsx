@@ -3,6 +3,8 @@ import axios from 'axios';
 import { API_BASE_URL } from '../../lib/utils';
 import MemberSelect from '../../components/ui/MemberSelect';
 import ReceivedAtField from '../../components/ui/ReceivedAtField';
+import CreditUseField from '../../components/credit/CreditUseField';
+import { creditPayload } from '../../lib/memberCredit';
 import { useAuth } from '../../store/auth';
 import {
   nowLusakaInput, receivedAtPayload, defaultReceivedAtForDate, receivedAtIncomplete, RECEIVED_AT_INCOMPLETE_MESSAGE,
@@ -24,6 +26,8 @@ const AddSavingsForm = ({ onSuccess, formId = 'add-savings-form' }) => {
     notes: '',
   });
   const [receivedAt, setReceivedAt] = useState(() => nowLusakaInput());
+  const [creditUse, setCreditUse] = useState('');
+  const [creditRefresh, setCreditRefresh] = useState(0);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
 
@@ -45,7 +49,9 @@ const AddSavingsForm = ({ onSuccess, formId = 'add-savings-form' }) => {
     setLoading(true);
     try {
       const { date, ...rest } = form;
-      await axios.post(`${API_BASE_URL}/savings`, { ...rest, ...(canBackdate && date ? { date } : {}), ...receivedAtPayload(receivedAt) });
+      await axios.post(`${API_BASE_URL}/savings`, { ...rest, ...(canBackdate && date ? { date } : {}), ...receivedAtPayload(receivedAt), ...creditPayload(creditUse) });
+      setCreditUse('');
+      setCreditRefresh(n => n + 1);
       setForm({ username: '', month: '', amount: '', date: '', notes: '' });
       setReceivedAt(nowLusakaInput());
       if (onSuccess) onSuccess();
@@ -83,6 +89,8 @@ const AddSavingsForm = ({ onSuccess, formId = 'add-savings-form' }) => {
           <input name="date" value={form.date} onChange={handleChange} type="date" className={inputCls} required />
         </div>
       )}
+      <CreditUseField member={form.username ? { username: form.username } : null} kind="saving"
+        total={form.amount} value={creditUse} onChange={setCreditUse} refreshKey={creditRefresh} />
       <ReceivedAtField id={`${formId}-received-at`} value={receivedAt} onChange={setReceivedAt} />
       <div>
         <label className={labelCls}>Notes (optional)</label>
