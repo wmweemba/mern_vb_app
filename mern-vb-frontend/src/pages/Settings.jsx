@@ -7,6 +7,7 @@ import { API_BASE_URL } from '../lib/utils';
 import GroupProfileDrawer from '../components/settings/GroupProfileDrawer';
 import FinancialRulesDrawer from '../components/settings/FinancialRulesDrawer';
 import FineRulesDrawer from '../components/settings/FineRulesDrawer';
+import GroupRulesDrawer from '../components/settings/GroupRulesDrawer';
 import ContributionTypesManager from '../components/settings/ContributionTypesManager';
 
 function SectionCard({ title, onEdit, children }) {
@@ -54,6 +55,7 @@ export default function Settings() {
   const [profileOpen, setProfileOpen] = useState(false);
   const [financialOpen, setFinancialOpen] = useState(false);
   const [fineRulesOpen, setFineRulesOpen] = useState(false);
+  const [groupRulesOpen, setGroupRulesOpen] = useState(false);
 
   useEffect(() => {
     axios.get(`${API_BASE_URL}/group-settings`)
@@ -109,6 +111,17 @@ export default function Settings() {
               <Field label="Late Fine Amount" value={settings?.overdueFineAmount != null ? `K${settings.overdueFineAmount}` : null} />
               <Field label="Fine Type" value={fmtFineType(settings?.lateFineType)} />
               <Field label="Partial Payment Fine" value={settings?.partialPaymentFineAmount != null ? (settings.partialPaymentFineAmount > 0 ? `K${settings.partialPaymentFineAmount}` : 'None') : null} />
+            </div>
+          </SectionCard>
+
+          {/* Group Rules (settings only; not applied to calculations yet) */}
+          <SectionCard title="Group Rules" onEdit={isAdmin ? () => setGroupRulesOpen(true) : undefined}>
+            <div className="space-y-4">
+              <Field label="Forced Borrowing" value={settings?.policies?.forcedBorrowing === 'threshold' ? 'Threshold' : 'None'} />
+              <Field label="Savings Interest" value={settings?.policies?.savingsInterest === 'time_weighted' ? 'Time-weighted' : 'Flat, once per deposit'} />
+              <Field label="Interest on Loans in Arrears" value={settings?.policies?.arrearsInterest === 'previous_balance' ? 'Previous balance' : 'Follow the loan schedule'} />
+              <Field label="Loan Term by Amount" value={settings?.loanTermByAmount?.length ? `${settings.loanTermByAmount.length} bands` : 'Default duration'} />
+              <Field label="Automatic Penalties" value={settings?.penaltyRules?.enabled ? 'On' : 'Off'} />
             </div>
           </SectionCard>
         </>
@@ -216,6 +229,12 @@ export default function Settings() {
       <FineRulesDrawer
         open={fineRulesOpen}
         onClose={() => setFineRulesOpen(false)}
+        onSaved={(updated) => setSettings(updated)}
+        settings={settings}
+      />
+      <GroupRulesDrawer
+        open={groupRulesOpen}
+        onClose={() => setGroupRulesOpen(false)}
         onSaved={(updated) => setSettings(updated)}
         settings={settings}
       />
