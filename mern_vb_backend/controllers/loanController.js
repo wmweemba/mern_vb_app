@@ -1,5 +1,6 @@
 // Reverse a paid installment (admin, loan_officer, treasurer only)
 const mongoose = require('mongoose');
+const { parseReceivedAt } = require('../utils/receivedAt');
 
 exports.reverseInstallmentPayment = async (req, res) => {
   const { loanId, month } = req.params;
@@ -37,6 +38,9 @@ exports.reverseInstallmentPayment = async (req, res) => {
       installment.paid = false;
       installment.paymentDate = undefined;
       installment.paidAmount = 0;
+      // paidAmount is zeroed in full, so every recorded payment (and its arrival
+      // time) goes with it; the installment can then be paid afresh.
+      installment.payments = [];
       installment.penalties = { lateInterest: 0, overdueFine: 0, earlyPaymentCharge: 0 };
 
       await updateBankBalance(-paidAmount, req.groupId, session);
@@ -540,6 +544,8 @@ exports.repayInstallment = async (req, res) => {
     if (!installment) return res.status(400).json({ error: 'Invalid installment month' });
     if (installment.paid) return res.status(400).json({ error: 'Installment already paid' });
 
+    const receivedAt = parseReceivedAt(req.body.receivedAt);
+
     const now = new Date(paymentDate);
     const dueDate = new Date(loan.createdAt);
     dueDate.setMonth(dueDate.getMonth() + month);
@@ -561,6 +567,13 @@ exports.repayInstallment = async (req, res) => {
       }
     }
 
+    if (receivedAt) {
+      installment.payments.push({
+        amount: Math.max(0, +(installment.total - (installment.paidAmount || 0)).toFixed(2)),
+        receivedAt,
+        recordedAt: new Date(),
+      });
+    }
     installment.paid = true;
     installment.paymentDate = now;
 
@@ -569,7 +582,7 @@ exports.repayInstallment = async (req, res) => {
 
     res.json({ message: 'Installment marked as paid', loan });
   } catch (err) {
-    res.status(500).json({ error: 'Failed to record payment', details: err.message });
+    res.status(err.status || 500).json({ error: err.status ? err.message : 'Failed to record payment', details: err.message });
   }
 };
 

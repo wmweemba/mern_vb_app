@@ -2,6 +2,8 @@ import { useState } from 'react';
 import axios from 'axios';
 import { API_BASE_URL } from '../../lib/utils';
 import MemberSelect from '../../components/ui/MemberSelect';
+import ReceivedAtField from '../../components/ui/ReceivedAtField';
+import { nowLusakaInput, receivedAtPayload } from '../../lib/receivedAt';
 
 const inputCls = 'h-12 w-full border border-border-default rounded-md px-3.5 text-sm text-text-primary bg-surface-card focus:border-brand-primary focus:outline-none transition-colors placeholder:text-text-muted';
 const labelCls = 'block text-xs font-medium uppercase tracking-widest text-text-secondary mb-1';
@@ -14,6 +16,7 @@ const AddSavingsForm = ({ onSuccess, formId = 'add-savings-form' }) => {
     date: '',
     notes: '',
   });
+  const [receivedAt, setReceivedAt] = useState(() => nowLusakaInput());
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
 
@@ -24,8 +27,9 @@ const AddSavingsForm = ({ onSuccess, formId = 'add-savings-form' }) => {
     setLoading(true);
     setError('');
     try {
-      await axios.post(`${API_BASE_URL}/savings`, { ...form });
+      await axios.post(`${API_BASE_URL}/savings`, { ...form, ...receivedAtPayload(receivedAt) });
       setForm({ username: '', month: '', amount: '', date: '', notes: '' });
+      setReceivedAt(nowLusakaInput());
       if (onSuccess) onSuccess();
     } catch (err) {
       setError(err.response?.data?.error || err.response?.data?.message || 'Failed to add savings');
@@ -56,6 +60,7 @@ const AddSavingsForm = ({ onSuccess, formId = 'add-savings-form' }) => {
         <label className={labelCls}>Date</label>
         <input name="date" value={form.date} onChange={handleChange} type="date" className={inputCls} required />
       </div>
+      <ReceivedAtField id={`${formId}-received-at`} value={receivedAt} onChange={setReceivedAt} />
       <div>
         <label className={labelCls}>Notes (optional)</label>
         <textarea name="notes" value={form.notes} onChange={handleChange} placeholder="Any notes..." rows={3}

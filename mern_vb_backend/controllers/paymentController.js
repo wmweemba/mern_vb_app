@@ -6,6 +6,7 @@ const GroupMember = require('../models/GroupMember');
 const Fine = require('../models/Fine');
 const Loan = require('../models/Loans');
 const mongoose = require('mongoose');
+const { parseReceivedAt } = require('../utils/receivedAt');
 
 exports.repayment = async (req, res) => {
   const { username, amount, note, loanId, allocation, chargeInterestShortfall } = req.body;
@@ -23,6 +24,16 @@ exports.repayment = async (req, res) => {
     if (isNaN(paymentAmount)) {
       await session.abortTransaction();
       return res.status(400).json({ error: 'Invalid payment amount' });
+    }
+
+    // Optional arrival time, read as Africa/Lusaka wall time. Never affects which
+    // cycle/month the payment belongs to.
+    let receivedAt;
+    try {
+      receivedAt = parseReceivedAt(req.body.receivedAt);
+    } catch (err) {
+      await session.abortTransaction();
+      return res.status(err.status || 400).json({ error: err.message });
     }
 
     const member = await GroupMember.findOne({ name: username, ...req.groupScope, active: true, deletedAt: null }).session(session);
@@ -54,6 +65,7 @@ exports.repayment = async (req, res) => {
           recordedBy: req.memberId,
           date: paymentDate,
           chargeInterestShortfall: chargeInterestShortfall === true,
+          receivedAt,
         });
       } catch (err) {
         await session.abortTransaction();
@@ -72,7 +84,8 @@ exports.repayment = async (req, res) => {
         amount: paymentAmount,
         note: note || defaultNote,
         referenceId: loan._id,
-        groupId: req.groupId
+        groupId: req.groupId,
+        receivedAt,
       }, session);
 
       loan.entries.forEach(entry => {
@@ -115,6 +128,13 @@ exports.repayment = async (req, res) => {
     installmentsToUpdate.forEach(update => {
       const installment = loan.installments[update.index];
       installment.paidAmount = update.newPaidAmount;
+      // Keep every payment's arrival time: a partly paid installment can take several
+      // payments, and paymentDate (below) is overwritten.
+      installment.payments.push({
+        amount: update.paymentApplied,
+        ...(receivedAt ? { receivedAt } : {}),
+        recordedAt: new Date(),
+      });
       if (update.willBePaid) {
         installment.paid = true;
         installment.paymentDate = new Date();
@@ -134,7 +154,8 @@ exports.repayment = async (req, res) => {
       amount: paymentAmount,
       note: note || `Payment for ${installmentsToUpdate.length} installment(s)`,
       referenceId: loan._id,
-      groupId: req.groupId
+      groupId: req.groupId,
+      receivedAt,
     }, session);
 
     // Auto-fine: interest covered but principal carried forward
@@ -230,17 +251,25 @@ exports.fine = async (req, res) => {
 exports.payFine = async (req, res) => {
   const { fineId } = req.body;
   try {
+    let receivedAt;
+    try {
+      receivedAt = parseReceivedAt(req.body.receivedAt);
+    } catch (err) {
+      return res.status(err.status || 400).json({ error: err.message });
+    }
     const fine = await Fine.findOne({ _id: fineId, ...req.groupScope });
     if (!fine) return res.status(404).json({ error: 'Fine not found' });
     if (fine.paid) return res.status(400).json({ error: 'Fine already paid' });
     fine.paid = true;
     fine.paidAt = new Date();
+    if (receivedAt) fine.receivedAt = receivedAt;
     const transaction = await logTransaction({
       userId: fine.userId,
       type: 'fine',
       amount: fine.amount,
       note: fine.note || 'Fine payment',
-      groupId: req.groupId
+      groupId: req.groupId,
+      receivedAt,
     });
     fine.paymentTransactionId = transaction?._id;
     await fine.save();

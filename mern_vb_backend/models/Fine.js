@@ -10,6 +10,7 @@ const fineSchema = new mongoose.Schema({
   issuedAt: { type: Date, default: Date.now },
   paid: { type: Boolean, default: false },
   paidAt: { type: Date },
+  receivedAt: { type: Date }, // when the fine payment actually arrived (optional)
   paymentTransactionId: { type: mongoose.Schema.Types.ObjectId, ref: 'Transaction' },
   cancelled: { type: Boolean, default: false },
   cancelledAt: { type: Date },

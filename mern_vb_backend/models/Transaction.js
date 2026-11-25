@@ -6,6 +6,7 @@ const transactionSchema = new mongoose.Schema({
     amount: { type: Number, required: true },
     referenceId: { type: mongoose.Schema.Types.ObjectId },
     note: { type: String },
+    receivedAt: { type: Date }, // optional arrival time of the money; see utils/receivedAt.js
     cycleNumber: { type: Number },
     cycleEndDate: { type: Date },
     archived: { type: Boolean, default: false },

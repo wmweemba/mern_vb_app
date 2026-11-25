@@ -6,12 +6,15 @@ const { logTransaction } = require('./transactionController');
 const { updateBankBalance } = require('./bankBalanceController');
 const { getSettings } = require('./groupSettingsController');
 const { resolveEntryDate } = require('../utils/cycleHelpers');
+const { parseReceivedAt } = require('../utils/receivedAt');
 const { Parser } = require('json2csv');
 
 exports.createSaving = async (req, res) => {
   const { username, month, amount, date } = req.body;
   try {
     const settings = await getSettings(req.groupId);
+    // Optional arrival time (Africa/Lusaka). Validated up front; unset when not sent.
+    const receivedAt = parseReceivedAt(req.body.receivedAt);
 
     const member = await GroupMember.findOne({ name: username, ...req.groupScope, active: true, deletedAt: null });
     if (!member) return res.status(400).json({ error: 'Member not found' });
@@ -39,6 +42,7 @@ exports.createSaving = async (req, res) => {
       month,
       amount,
       date: savingDate,
+      ...(receivedAt ? { receivedAt } : {}),
       fine,
       interestEarned: interest
     });
@@ -52,6 +56,7 @@ exports.createSaving = async (req, res) => {
       note: `Savings of K${amount} for month ${month}.`,
       groupId: req.groupId,
       createdAt: savingDate,
+      receivedAt,
     });
     await updateBankBalance(amount, req.groupId);
     res.status(201).json(saving);

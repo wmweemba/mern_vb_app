@@ -4,6 +4,8 @@ import { X } from 'lucide-react';
 import { API_BASE_URL } from '../../lib/utils';
 import MemberSelect from './MemberSelect';
 import Select from './Select';
+import ReceivedAtField from './ReceivedAtField';
+import { nowLusakaInput, receivedAtPayload } from '../../lib/receivedAt';
 
 const ManagePaymentModal = ({ open, onClose, initialType = 'repayment' }) => {
   const [type, setType] = useState(initialType);
@@ -18,9 +20,11 @@ const ManagePaymentModal = ({ open, onClose, initialType = 'repayment' }) => {
   const [activeLoan, setActiveLoan] = useState(null);
   const [toInterest, setToInterest] = useState('');
   const [chargeInterestShortfall, setChargeInterestShortfall] = useState(false);
+  const [receivedAt, setReceivedAt] = useState(() => nowLusakaInput());
 
   useEffect(() => {
     if (open) {
+      setReceivedAt(nowLusakaInput());
       setType(initialType);
       setSuccess('');
       setError('');
@@ -87,9 +91,10 @@ const ManagePaymentModal = ({ open, onClose, initialType = 'repayment' }) => {
       let response;
 
       if (type === 'fine') {
-        response = await axios.post(`${API_BASE_URL}/payments/pay-fine`, { fineId });
+        response = await axios.post(`${API_BASE_URL}/payments/pay-fine`, { fineId, ...receivedAtPayload(receivedAt) });
         setSuccess('Fine payment recorded!');
         setFineId('');
+        setReceivedAt(nowLusakaInput());
         const updatedFines = await axios.get(`${API_BASE_URL}/payments/unpaid-fines`);
         setUnpaidFines(updatedFines.data);
       } else {
@@ -97,6 +102,7 @@ const ManagePaymentModal = ({ open, onClose, initialType = 'repayment' }) => {
           ? `${API_BASE_URL}/payments/repayment`
           : `${API_BASE_URL}/payments/payout`;
         const payload = { username, amount: Number(amount), note };
+        if (type === 'repayment') Object.assign(payload, receivedAtPayload(receivedAt));
         if (type === 'repayment' && isRevolving && toInterest !== '') {
           const interestPart = Number(toInterest);
           payload.allocation = { toInterest: interestPart, toPrincipal: Number(amount) - interestPart };
@@ -130,6 +136,7 @@ const ManagePaymentModal = ({ open, onClose, initialType = 'repayment' }) => {
         setToInterest('');
         setChargeInterestShortfall(false);
         setActiveLoan(null);
+        setReceivedAt(nowLusakaInput());
       }
     } catch (err) {
       let errorMessage = 'Failed to record payment';
@@ -204,6 +211,9 @@ const ManagePaymentModal = ({ open, onClose, initialType = 'repayment' }) => {
                   </option>
                 ))}
               </Select>
+              <div className="mt-4">
+                <ReceivedAtField id="fine-received-at" value={receivedAt} onChange={setReceivedAt} />
+              </div>
             </div>
           ) : (
             <>
@@ -276,6 +286,9 @@ const ManagePaymentModal = ({ open, onClose, initialType = 'repayment' }) => {
                     </label>
                   )}
                 </div>
+              )}
+              {type === 'repayment' && (
+                <ReceivedAtField id="repayment-received-at" value={receivedAt} onChange={setReceivedAt} />
               )}
               <div>
                 <label className="block text-xs font-medium uppercase tracking-wider text-text-secondary mb-1.5">
