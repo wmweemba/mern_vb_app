@@ -610,21 +610,35 @@ describe('cycle end', () => {
 });
 
 describe('roles and group scope', () => {
-  test('only treasurer and loan officer record, apply, refund and reverse', async () => {
+  test.each(['admin', 'treasurer', 'officer'])('%s can record, apply, refund and reverse', async (token) => {
+    await seed(); await loanFor();
+    const who = as(token);
+    await deposit(500, {}, who).expect(201);
+    await who.get('/api/member-credit/available?username=Bob%20Phiri').expect(200);
+    await save(100, { creditAmount: 100 }, who).expect(201);
+    await repay(100, { creditAmount: 100 }, who).expect(200);
+    const fine = await addFine(100);
+    await payFine(fine._id, { creditAmount: 100 }, who).expect(200);
+    await refund(50, who).expect(200);
+    await deposit(25, {}, who).expect(201);
+    const row = await M.Credit().findOne({ kind: 'deposit', amount: 25 });
+    await who.post(`/api/member-credit/${row._id}/reverse`, { cancelReason: 'x' }).expect(200);
+    expect(await creditOf()).toBe(150);
+  });
+
+  test('a member cannot record, apply, refund or reverse', async () => {
     await seed(); await loanFor(); await deposit(400, {}, as('officer')).expect(201);
     const row = await M.Credit().findOne();
-    for (const who of [as('admin'), as('member')]) {
-      await deposit(10, {}, who).expect(403);
-      await refund(10, who).expect(403);
-      await who.post(`/api/member-credit/${row._id}/reverse`, { cancelReason: 'x' }).expect(403);
-      await who.get('/api/member-credit/available?username=Bob%20Phiri').expect(403);
-    }
-    expect((await save(100, { creditAmount: 100 }, as('admin'))).statusCode).toBe(403);
-    expect((await repay(100, { creditAmount: 100 }, as('admin'))).statusCode).toBe(403);
+    const me = as('member');
+    await deposit(10, {}, me).expect(403);
+    await refund(10, me).expect(403);
+    await me.post(`/api/member-credit/${row._id}/reverse`, { cancelReason: 'x' }).expect(403);
+    await me.get('/api/member-credit/available?username=Bob%20Phiri').expect(403);
+    await save(100, { creditAmount: 100 }, me).expect(403);
+    await repay(100, { creditAmount: 100 }, me).expect(403);
     const fine = await addFine(100);
-    expect((await payFine(fine._id, { creditAmount: 100 }, as('admin'))).statusCode).toBe(403);
+    await payFine(fine._id, { creditAmount: 100 }, me).expect(403);
     expect(await creditOf()).toBe(400);
-    await save(100, {}, as('admin')).expect(201); // cash still fine for admin
   });
 
   test('a member reads only their own credit, and the report shows only their rows', async () => {

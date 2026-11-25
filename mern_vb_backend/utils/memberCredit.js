@@ -13,14 +13,14 @@ const Loan = require('../models/Loans');
 const { lockMember } = require('./memberGuard');
 
 // Who may record, apply, refund and reverse credit.
-const CREDIT_ROLES = ['treasurer', 'loan_officer'];
+const CREDIT_ROLES = ['admin', 'treasurer', 'loan_officer'];
 const EPS = 0.005;
 const round2 = (n) => Math.round((Number(n) + Number.EPSILON) * 100) / 100;
 const fail = (status, message, extra) => Object.assign(new Error(message), { status, ...(extra ? { extra } : {}) });
 
 function assertCreditRole(req) {
   if (!CREDIT_ROLES.includes(req.user?.role)) {
-    throw fail(403, 'Only the treasurer or loan officer may use member credit');
+    throw fail(403, 'Only an admin, treasurer or loan officer may use member credit');
   }
 }
 

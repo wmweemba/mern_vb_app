@@ -1,6 +1,6 @@
 // Pure helpers for the member credit screens. The server enforces every rule; these
 // only decide what to show.
-export const CREDIT_ROLES = ['treasurer', 'loan_officer'];
+export const CREDIT_ROLES = ['admin', 'treasurer', 'loan_officer'];
 export const canUseCredit = (role) => CREDIT_ROLES.includes(role);
 
 export const round2 = (n) => Math.round((Number(n) + Number.EPSILON) * 100) / 100;

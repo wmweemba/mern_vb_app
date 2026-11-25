@@ -72,7 +72,15 @@ describe('credit on the savings form', () => {
     expect(axios.post.mock.calls[0][1].creditAmount).toBe(400);
   });
 
-  it('nothing appears without credit, or for an admin (who is not even asked)', async () => {
+  it('an admin sees and can use the credit too', async () => {
+    mockRole = 'admin';
+    render(<AddSavingsForm />);
+    fireEvent.change(screen.getByLabelText('Member'), { target: { value: 'Bob Phiri' } });
+    await screen.findByText('Credit available K400');
+    expect(screen.getByLabelText('Use from credit (ZMW)')).toBeInTheDocument();
+  });
+
+  it('nothing appears without credit, or for a member (who is not even asked)', async () => {
     available = { balance: 0, unpaidFines: 0, overdueInstalments: 0 };
     const r = render(<AddSavingsForm />);
     fireEvent.change(screen.getByLabelText('Member'), { target: { value: 'Bob Phiri' } });
@@ -80,7 +88,7 @@ describe('credit on the savings form', () => {
     expect(screen.queryByText(/Credit available/)).toBeNull();
     r.unmount();
 
-    mockRole = 'admin';
+    mockRole = 'member';
     axios.get.mockClear();
     render(<AddSavingsForm />);
     fireEvent.change(screen.getByLabelText('Member'), { target: { value: 'Bob Phiri' } });
