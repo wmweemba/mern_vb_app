@@ -23,6 +23,9 @@ const groupMemberSchema = new mongoose.Schema({
   active: { type: Boolean, default: true },
   deletedAt: { type: Date, default: null },
   isVerified: { type: Boolean, default: false },
+  // Bumped inside transactions so concurrent writes for one member conflict; see
+  // utils/memberGuard.js. Carries no meaning of its own.
+  writeGuard: { type: Number, default: 0 },
 }, { timestamps: true });
 
 // A Clerk user can only be in a group once

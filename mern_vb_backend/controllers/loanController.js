@@ -218,6 +218,7 @@ const Loan = require('../models/Loans');
 const GroupMember = require('../models/GroupMember');
 const Savings = require('../models/Savings');
 const Fine = require('../models/Fine');
+const { lockMember } = require('../utils/memberGuard');
 const Transaction = require('../models/Transaction');
 const { resolveLoanAccrualStrategy, resolveLoanAccrualKey, resolveLoanAccrualStrategyForLoan } = require('../utils/strategies/loanAccrual');
 const { logTransaction } = require('./transactionController');
@@ -238,136 +239,161 @@ const fonts = {
 // Update loan details (admin, loan_officer, treasurer only)
 exports.updateLoan = async (req, res) => {
   const { loanId } = req.params;
-  const updates = req.body;
+  const updates = { ...(req.body || {}) };
   const allowedRoles = ['admin', 'loan_officer', 'treasurer'];
   if (!allowedRoles.includes(req.user.role)) {
     return res.status(403).json({ error: 'Forbidden: insufficient permissions' });
   }
+  if (!mongoose.isValidObjectId(loanId)) {
+    return res.status(404).json({ error: 'Loan not found' });
+  }
+
+  // Numeric fields are compared as numbers, so "1000" sent for a loan of 1000 is not a
+  // change. When sent they must be valid: above 0, except interestRate which may be 0.
+  for (const key of ['amount', 'durationMonths', 'interestRate']) {
+    if (updates[key] === undefined) continue;
+    const n = Number(updates[key]);
+    const tooLow = key === 'interestRate' ? n < 0 : n <= 0;
+    if (updates[key] === null || updates[key] === '' || !Number.isFinite(n) || tooLow) {
+      return res.status(400).json({ error: `${key} must be a number ${key === 'interestRate' ? '0 or more' : 'above 0'}` });
+    }
+    updates[key] = n;
+  }
+
+  const fail = (status, message) => Object.assign(new Error(message), { status });
+  const session = await mongoose.startSession();
   try {
-    const loan = await Loan.findOne({ _id: loanId, ...req.groupScope });
-    if (!loan) {
-      return res.status(404).json({ error: 'Loan not found' });
-    }
+    let result;
+    // Bank balance, adjustment Transaction and loan commit together or not at all.
+    await session.withTransaction(async () => {
+      const loan = await Loan.findOne({ _id: loanId, ...req.groupScope }).session(session);
+      if (!loan) throw fail(404, 'Loan not found');
+      if (loan.archived) throw fail(400, 'Cannot edit a loan from a closed cycle');
 
-    // Revolving loans have no installment schedule to restate — amount/duration edits
-    // are meaningless here; a member's balance changes only via a top-up disbursement
-    // (createLoan) or a payment. Only notes are editable.
-    if (loan.accrualMode === 'revolving') {
-      if (updates.notes !== undefined) loan.notes = updates.notes;
-      await loan.save();
-      return res.json({ message: 'Loan updated successfully', loan });
-    }
-
-    // A part-paid instalment counts: rebuilding the schedule would drop that payment
-    // while the bank balance keeps the money.
-    const hasPartPayment = loan.installments.some(inst => !inst.paid && inst.paidAmount > 0);
-    const repaymentsStarted = hasPartPayment || loan.installments.some(inst => inst.paid);
-    const restrictedFields = ['amount', 'interestRate'];
-
-    if (hasPartPayment && updates.durationMonths !== undefined && Number(updates.durationMonths) !== loan.durationMonths) {
-      return res.status(400).json({ error: 'Cannot edit durationMonths while an instalment is part paid. Reverse the part payment first.' });
-    }
-
-    if (repaymentsStarted) {
-      for (const field of restrictedFields) {
-        if (updates[field] !== undefined && updates[field] !== loan[field]) {
-          return res.status(400).json({ error: `Cannot edit ${field} after repayments have started.` });
-        }
+      // Revolving loans have no installment schedule to restate — amount/duration edits
+      // are meaningless here; a member's balance changes only via a top-up disbursement
+      // (createLoan) or a payment. Only notes are editable.
+      if (loan.accrualMode === 'revolving') {
+        if (updates.notes !== undefined) loan.notes = updates.notes;
+        await loan.save({ session });
+        result = loan;
+        return;
       }
-    }
 
-    const originalAmount = loan.amount;
-    const originalDuration = loan.durationMonths;
-    let amountChanged = false;
-    let durationChanged = false;
+      // A part-paid instalment counts: rebuilding the schedule would drop that payment
+      // while the bank balance keeps the money.
+      const hasPartPayment = loan.installments.some(inst => !inst.paid && inst.paidAmount > 0);
+      const repaymentsStarted = hasPartPayment || loan.installments.some(inst => inst.paid);
+      const restrictedFields = ['amount', 'interestRate'];
 
-    const allowedFields = ['amount', 'interestRate', 'durationMonths', 'notes'];
-
-    for (const key in updates) {
-      if (allowedFields.includes(key) && updates[key] !== undefined) {
-        if (repaymentsStarted && restrictedFields.includes(key)) {
-          continue;
-        }
-        if (key === 'amount' && updates[key] !== loan[key]) {
-          amountChanged = true;
-        }
-        if (key === 'durationMonths' && updates[key] !== loan[key]) {
-          durationChanged = true;
-        }
-        loan[key] = updates[key];
+      if (hasPartPayment && updates.durationMonths !== undefined && Number(updates.durationMonths) !== loan.durationMonths) {
+        throw fail(400, 'Cannot edit durationMonths while an instalment is part paid. Reverse the part payment first.');
       }
-    }
 
-    if (amountChanged || durationChanged) {
-      const finalAmount = loan.amount;
-      const finalDuration = loan.durationMonths;
-
-      if (repaymentsStarted && durationChanged) {
-        const paidInstallments = loan.installments.filter(inst => inst.paid);
-        const totalPaidPrincipal = paidInstallments.reduce((sum, inst) => sum + inst.principal, 0);
-        const remainingPrincipal = finalAmount - totalPaidPrincipal;
-        const remainingDuration = finalDuration - paidInstallments.length;
-
-        if (remainingDuration > 0 && remainingPrincipal > 0) {
-          const unpaidInstallments = loan.installments.filter(inst => !inst.paid);
-          const newInstallmentPrincipal = +(remainingPrincipal / remainingDuration).toFixed(2);
-
-          let principalBalance = remainingPrincipal;
-          unpaidInstallments.forEach((inst, index) => {
-            const currentPrincipal = index === unpaidInstallments.length - 1 ?
-              principalBalance : newInstallmentPrincipal;
-            const interest = +(principalBalance * (loan.interestRate / 100)).toFixed(2);
-
-            inst.principal = currentPrincipal;
-            inst.interest = interest;
-            inst.total = +(currentPrincipal + interest).toFixed(2);
-            principalBalance -= currentPrincipal;
-          });
-
-          const currentInstallmentCount = loan.installments.length;
-          if (finalDuration > currentInstallmentCount) {
-            for (let month = currentInstallmentCount + 1; month <= finalDuration; month++) {
-              loan.installments.push({
-                month,
-                principal: 0,
-                interest: 0,
-                total: 0,
-                paid: false,
-                penalties: {
-                  lateInterest: 0,
-                  overdueFine: 0,
-                  earlyPaymentCharge: 0
-                }
-              });
-            }
-          } else if (finalDuration < currentInstallmentCount) {
-            loan.installments = loan.installments.slice(0, finalDuration);
+      if (repaymentsStarted) {
+        for (const field of restrictedFields) {
+          if (updates[field] !== undefined && updates[field] !== loan[field]) {
+            throw fail(400, `Cannot edit ${field} after repayments have started.`);
           }
         }
-      } else if (!repaymentsStarted) {
-        const strategy = resolveLoanAccrualStrategy({ interestMethod: loan.interestMethod || 'reducing' });
-        const { schedule } = strategy.onDisburse(finalAmount, finalDuration, loan.interestRate);
-        loan.installments = schedule;
       }
-    }
 
-    if (amountChanged && !repaymentsStarted) {
-      const amountDifference = updates.amount - originalAmount;
-      await updateBankBalance(-amountDifference, req.groupId);
-      await logTransaction({
-        userId: loan.userId,
-        type: 'loan',
-        amount: amountDifference,
-        referenceId: loan._id,
-        note: `Loan amount adjusted from K${originalAmount} to K${updates.amount} (difference: K${amountDifference})`,
-        groupId: req.groupId
-      });
-    }
+      const originalAmount = loan.amount;
+      const originalDuration = loan.durationMonths;
+      let amountChanged = false;
+      let durationChanged = false;
 
-    await loan.save();
-    res.json({ message: 'Loan updated successfully', loan });
+      const allowedFields = ['amount', 'interestRate', 'durationMonths', 'notes'];
+
+      for (const key in updates) {
+        if (allowedFields.includes(key) && updates[key] !== undefined) {
+          if (repaymentsStarted && restrictedFields.includes(key)) {
+            continue;
+          }
+          if (key === 'amount' && updates[key] !== loan[key]) {
+            amountChanged = true;
+          }
+          if (key === 'durationMonths' && updates[key] !== loan[key]) {
+            durationChanged = true;
+          }
+          loan[key] = updates[key];
+        }
+      }
+
+      if (amountChanged || durationChanged) {
+        const finalAmount = loan.amount;
+        const finalDuration = loan.durationMonths;
+
+        if (repaymentsStarted && durationChanged) {
+          const paidInstallments = loan.installments.filter(inst => inst.paid);
+          const totalPaidPrincipal = paidInstallments.reduce((sum, inst) => sum + inst.principal, 0);
+          const remainingPrincipal = finalAmount - totalPaidPrincipal;
+          const remainingDuration = finalDuration - paidInstallments.length;
+
+          if (remainingDuration > 0 && remainingPrincipal > 0) {
+            const unpaidInstallments = loan.installments.filter(inst => !inst.paid);
+            const newInstallmentPrincipal = +(remainingPrincipal / remainingDuration).toFixed(2);
+
+            let principalBalance = remainingPrincipal;
+            unpaidInstallments.forEach((inst, index) => {
+              const currentPrincipal = index === unpaidInstallments.length - 1 ?
+                principalBalance : newInstallmentPrincipal;
+              const interest = +(principalBalance * (loan.interestRate / 100)).toFixed(2);
+
+              inst.principal = currentPrincipal;
+              inst.interest = interest;
+              inst.total = +(currentPrincipal + interest).toFixed(2);
+              principalBalance -= currentPrincipal;
+            });
+
+            const currentInstallmentCount = loan.installments.length;
+            if (finalDuration > currentInstallmentCount) {
+              for (let month = currentInstallmentCount + 1; month <= finalDuration; month++) {
+                loan.installments.push({
+                  month,
+                  principal: 0,
+                  interest: 0,
+                  total: 0,
+                  paid: false,
+                  penalties: {
+                    lateInterest: 0,
+                    overdueFine: 0,
+                    earlyPaymentCharge: 0
+                  }
+                });
+              }
+            } else if (finalDuration < currentInstallmentCount) {
+              loan.installments = loan.installments.slice(0, finalDuration);
+            }
+          }
+        } else if (!repaymentsStarted) {
+          const strategy = resolveLoanAccrualStrategy({ interestMethod: loan.interestMethod || 'reducing' });
+          const { schedule } = strategy.onDisburse(finalAmount, finalDuration, loan.interestRate);
+          loan.installments = schedule;
+        }
+      }
+
+      if (amountChanged && !repaymentsStarted) {
+        const amountDifference = +(loan.amount - originalAmount).toFixed(2);
+        await updateBankBalance(-amountDifference, req.groupId, session);
+        await logTransaction({
+          userId: loan.userId,
+          type: 'loan',
+          amount: amountDifference,
+          referenceId: loan._id,
+          note: `Loan amount adjusted from K${originalAmount} to K${loan.amount} (difference: K${amountDifference})`,
+          groupId: req.groupId
+        }, session);
+      }
+
+      await loan.save({ session });
+      result = loan;
+    });
+    res.json({ message: 'Loan updated successfully', loan: result });
   } catch (err) {
-    res.status(500).json({ error: 'Failed to update loan', details: err.message });
+    res.status(err.status || 500).json({ error: err.status ? err.message : 'Failed to update loan', details: err.message });
+  } finally {
+    await session.endSession();
   }
 };
 
@@ -394,95 +420,102 @@ exports.createLoan = async (req, res) => {
     const duration = customDuration ? Number(customDuration) : settings.defaultLoanDuration;
     const appliedInterestRate = customRate !== undefined ? Number(customRate) : settings.interestRate;
 
-    // Enforce loan limit: amount cannot exceed savings × multiplier. Not every policy
-    // uses this rule — grocery_chilimba's loanLimit is 'none' in Phase 2 (the
-    // projected_cycle_contribution cap is a separate, later strategy — see
-    // docs/plan_configurable_group_rules.md §2.6).
-    if (settings.policies?.loanLimit !== 'none') {
-      const totalSavings = await Savings.aggregate([
-        { $match: { userId, groupId: req.groupId, archived: { $ne: true } } },
-        { $group: { _id: null, total: { $sum: '$amount' } } }
-      ]);
-      const memberSavings = totalSavings[0]?.total || 0;
-      const maxLoan = memberSavings * settings.loanLimitMultiplier;
-      if (amount > maxLoan) {
-        return res.status(400).json({
-          error: `Loan amount K${amount} exceeds limit of K${maxLoan} (${settings.loanLimitMultiplier}× savings of K${memberSavings})`
-        });
-      }
-    }
-
     const accrualKey = resolveLoanAccrualKey(settings);
+    const session = await mongoose.startSession();
+    let loan;
+    try {
+      // Loan, disbursement Transaction and bank balance commit together or not at all.
+      // Everything is (re)built inside the callback so a retry starts clean.
+      await session.withTransaction(async () => {
+        // First, so two simultaneous loans for one member conflict: otherwise both could
+        // see "no open revolving loan" and open two.
+        await lockMember(userId, session);
 
-    if (accrualKey === 'revolving_monthly') {
-      const strategy = resolveLoanAccrualStrategy(settings);
+        // Enforce loan limit: amount cannot exceed savings × multiplier. Not every policy
+        // uses this rule — grocery_chilimba's loanLimit is 'none' in Phase 2 (the
+        // projected_cycle_contribution cap is a separate, later strategy — see
+        // docs/plan_configurable_group_rules.md §2.6).
+        if (settings.policies?.loanLimit !== 'none') {
+          const totalSavings = await Savings.aggregate([
+            { $match: { userId, groupId: req.groupId, archived: { $ne: true } } },
+            { $group: { _id: null, total: { $sum: '$amount' } } }
+          ]).session(session);
+          const memberSavings = totalSavings[0]?.total || 0;
+          const maxLoan = memberSavings * settings.loanLimitMultiplier;
+          if (amount > maxLoan) {
+            throw Object.assign(
+              new Error(`Loan amount K${amount} exceeds limit of K${maxLoan} (${settings.loanLimitMultiplier}× savings of K${memberSavings})`),
+              { status: 400 }
+            );
+          }
+        }
 
-      // Top up an existing open revolving loan rather than opening a second one for
-      // the same member — mirrors the workbook's "New Loan total" column.
-      let loan = await Loan.findOne({
-        userId, ...req.groupScope, accrualMode: 'revolving', fullyPaid: false, archived: { $ne: true }
-      }).sort({ createdAt: -1 });
-      const isTopUp = !!loan;
+        let note;
+        if (accrualKey === 'revolving_monthly') {
+          const strategy = resolveLoanAccrualStrategy(settings);
 
-      if (isTopUp) {
-        strategy.onDisburse(loan, amount, { recordedBy: req.memberId, date: loanCreatedAt });
-        loan.interestRate = appliedInterestRate; // rate can move cycle to cycle; the loan tracks the current one
-      } else {
-        const fields = strategy.onDisburse(null, amount, { recordedBy: req.memberId, date: loanCreatedAt });
-        loan = new Loan({
-          ...req.groupScope,
+          // Top up an existing open revolving loan rather than opening a second one for
+          // the same member — mirrors the workbook's "New Loan total" column.
+          loan = await Loan.findOne({
+            userId, ...req.groupScope, accrualMode: 'revolving', fullyPaid: false, archived: { $ne: true }
+          }).sort({ createdAt: -1 }).session(session);
+          const isTopUp = !!loan;
+
+          if (isTopUp) {
+            strategy.onDisburse(loan, amount, { recordedBy: req.memberId, date: loanCreatedAt });
+            loan.interestRate = appliedInterestRate; // rate can move cycle to cycle; the loan tracks the current one
+          } else {
+            const fields = strategy.onDisburse(null, amount, { recordedBy: req.memberId, date: loanCreatedAt });
+            loan = new Loan({
+              ...req.groupScope,
+              userId,
+              amount,
+              durationMonths: duration,
+              interestRate: appliedInterestRate,
+              interestMethod: settings.interestMethod,
+              installments: [],
+              createdAt: loanCreatedAt,
+              ...fields,
+            });
+          }
+          note = isTopUp
+            ? `Loan top-up of K${amount} — new balance K${strategy.outstanding(loan)}.`
+            : `Revolving loan of K${amount} disbursed.`;
+        } else {
+          const strategy = resolveLoanAccrualStrategy(settings);
+          const { schedule } = strategy.onDisburse(amount, duration, appliedInterestRate);
+          loan = new Loan({
+            ...req.groupScope,
+            userId,
+            amount,
+            durationMonths: duration,
+            interestRate: appliedInterestRate,
+            interestMethod: settings.interestMethod,
+            installments: schedule,
+            createdAt: loanCreatedAt,
+          });
+          note = `Loan of K${amount} created for ${duration} month(s).`;
+        }
+
+        const tx = await logTransaction({
           userId,
+          type: 'loan',
           amount,
-          durationMonths: duration,
-          interestRate: appliedInterestRate,
-          interestMethod: settings.interestMethod,
-          installments: [],
+          referenceId: loan._id,
+          note,
+          groupId: req.groupId,
           createdAt: loanCreatedAt,
-          ...fields,
-        });
-      }
-
-      await loan.save();
-      await logTransaction({
-        userId,
-        type: 'loan',
-        amount,
-        referenceId: loan._id,
-        note: isTopUp
-          ? `Loan top-up of K${amount} — new balance K${strategy.outstanding(loan)}.`
-          : `Revolving loan of K${amount} disbursed.`,
-        groupId: req.groupId,
-        createdAt: loanCreatedAt,
+        }, session);
+        // Link the disbursement entry to its Transaction (payments-corrections.md note 8).
+        if (accrualKey === 'revolving_monthly') {
+          loan.entries[loan.entries.length - 1].transactionId = tx._id;
+        }
+        await loan.save({ session });
+        await updateBankBalance(-amount, req.groupId, session);
       });
-      await updateBankBalance(-amount, req.groupId);
-      return res.status(201).json(loan);
+    } finally {
+      await session.endSession();
     }
-
-    const strategy = resolveLoanAccrualStrategy(settings);
-    const { schedule } = strategy.onDisburse(amount, duration, appliedInterestRate);
-
-    const loan = new Loan({
-      ...req.groupScope,
-      userId,
-      amount,
-      durationMonths: duration,
-      interestRate: appliedInterestRate,
-      interestMethod: settings.interestMethod,
-      installments: schedule,
-      createdAt: loanCreatedAt,
-    });
-
-    await loan.save();
-    await logTransaction({
-      userId,
-      type: 'loan',
-      amount,
-      referenceId: loan._id,
-      note: `Loan of K${amount} created for ${duration} month(s).`,
-      groupId: req.groupId,
-      createdAt: loanCreatedAt,
-    });
-    await updateBankBalance(-amount, req.groupId);
     res.status(201).json(loan);
   } catch (err) {
     res.status(err.status || 500).json({ error: err.status ? err.message : 'Failed to create loan', details: err.message });
