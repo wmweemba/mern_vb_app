@@ -130,6 +130,7 @@ async function main() {
         await Loan.deleteMany({ groupId: group._id }).session(session);
         await Contribution.deleteMany({ groupId: group._id }).session(session);
         await Transaction.deleteMany({ groupId: group._id }).session(session);
+        await require('../models/MemberCredit').deleteMany({ groupId: group._id }).session(session);
         await GroupMember.deleteMany({ groupId: group._id, clerkUserId: null }).session(session);
         await BankBalance.findOneAndUpdate({ groupId: group._id }, { balance: 0 }, { session });
         await GroupFund.updateMany({ groupId: group._id }, { balance: 0 }, { session });

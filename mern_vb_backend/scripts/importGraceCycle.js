@@ -41,6 +41,7 @@ const Contribution = require('../models/Contribution');
 const ContributionType = require('../models/ContributionType');
 const FundExpense = require('../models/FundExpense');
 const Transaction = require('../models/Transaction');
+const MemberCredit = require('../models/MemberCredit');
 
 const revolving = require('../utils/strategies/loanAccrual/revolvingMonthly');
 const { updateBankBalance } = require('../controllers/bankBalanceController');
@@ -197,6 +198,7 @@ async function run() {
           Loan.deleteMany(f, { session }), Saving.deleteMany(f, { session }),
           Fine.deleteMany(f, { session }), Contribution.deleteMany(f, { session }),
           FundExpense.deleteMany(f, { session }), Transaction.deleteMany(f, { session }),
+          MemberCredit.deleteMany(f, { session }),
         ]);
         await BankBalance.findOneAndUpdate({ groupId }, { balance: 0 }, { upsert: true, session });
         await GroupFund.updateMany({ groupId }, { balance: 0 }, { session });

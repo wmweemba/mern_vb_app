@@ -44,6 +44,7 @@ const COLLECTIONS = [
   { label: 'Loans', model: Loans },
   { label: 'Savings', model: Savings },
   { label: 'Transactions', model: Transaction },
+  { label: 'MemberCredits', model: require('../models/MemberCredit') },
   { label: 'Fines', model: Fine },
   { label: 'Thresholds', model: Threshold },
   { label: 'InviteTokens', model: InviteToken },

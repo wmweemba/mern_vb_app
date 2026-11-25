@@ -215,6 +215,8 @@ const TRANSACTION_TYPE_LABELS = {
   social_fund_debit: 'Social fund out',
   fund_credit: 'Fund in',
   fund_debit: 'Fund out',
+  member_credit: 'Member credit',
+  credit_applied: 'Credit used',
 };
 
 function buildTransactionsReport(transactions, { type } = {}) {
