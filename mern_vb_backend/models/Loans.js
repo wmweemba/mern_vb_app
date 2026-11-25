@@ -22,6 +22,7 @@ const loanSchema = new mongoose.Schema({
       _id: false,
       amount: { type: Number, required: true },
       receivedAt: { type: Date },
+      creditAmount: { type: Number }, // part of `amount` that came from member credit
       recordedAt: { type: Date, default: Date.now },
     }],
     penalties: {

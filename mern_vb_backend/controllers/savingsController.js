@@ -8,6 +8,11 @@ const { updateBankBalance } = require('./bankBalanceController');
 const { getSettings } = require('./groupSettingsController');
 const { resolveEntryDate } = require('../utils/cycleHelpers');
 const { parseReceivedAt } = require('../utils/receivedAt');
+const { lockMember } = require('../utils/memberGuard');
+const {
+  round2, assertCreditRole, parseCreditAmount, assertNoUnpaidFines, assertNothingOverdue,
+  spendCredit, findUnreversedApplied, restoreApplied,
+} = require('../utils/memberCredit');
 const { Parser } = require('json2csv');
 
 // Optional free text kept with the entry. Returns '' when absent or blank.
@@ -26,6 +31,16 @@ exports.createSaving = async (req, res) => {
     const settings = await getSettings(req.groupId);
     // Optional arrival time (Africa/Lusaka). Validated up front; unset when not sent.
     const receivedAt = parseReceivedAt(req.body.receivedAt);
+
+    // Part (or all) of this saving may come from the member's credit; the rest is cash.
+    const creditAmount = parseCreditAmount(req.body.creditAmount);
+    if (creditAmount > 0) {
+      assertCreditRole(req);
+      if (creditAmount > Number(amount) + 0.005) return res.status(400).json({ error: 'Credit used cannot be more than the saving amount' });
+    }
+    const cashAmount = creditAmount > 0 ? round2(Number(amount) - creditAmount) : Number(amount);
+    // The record's arrival time describes the cash; with no cash there is none.
+    const recordReceivedAt = cashAmount > 0 ? receivedAt : undefined;
 
     const member = await GroupMember.findOne({ name: username, ...req.groupScope, active: true, deletedAt: null });
     if (!member) return res.status(400).json({ error: 'Member not found' });
@@ -53,19 +68,25 @@ exports.createSaving = async (req, res) => {
     let saving;
     try {
       await session.withTransaction(async () => {
+        if (creditAmount > 0) {
+          // Credit clears fines and overdue instalments before it can become a saving.
+          await lockMember(userId, session);
+          await assertNoUnpaidFines(req.groupScope, userId, session);
+          await assertNothingOverdue(req.groupScope, userId, session);
+        }
         saving = new Saving({
           ...req.groupScope,
           userId,
           month,
           amount,
           date: savingDate,
-          ...(receivedAt ? { receivedAt } : {}),
+          ...(recordReceivedAt ? { receivedAt: recordReceivedAt } : {}),
           fine,
           interestEarned: interest,
           ...(notes ? { notes } : {}),
         });
         await saving.save({ session });
-        await logTransaction({
+        const tx = await logTransaction({
           userId,
           type: 'saving',
           amount,
@@ -73,9 +94,19 @@ exports.createSaving = async (req, res) => {
           note: `Savings of K${amount} for month ${month}.`,
           groupId: req.groupId,
           createdAt: savingDate,
-          receivedAt,
+          receivedAt: recordReceivedAt,
         }, session);
-        await updateBankBalance(amount, req.groupId, session);
+        if (creditAmount > 0) {
+          await spendCredit({
+            groupScope: req.groupScope, groupId: req.groupId, userId, amount: creditAmount, kind: 'applied_saving',
+            sourceType: 'saving', sourceId: saving._id, transactionId: tx._id, forMonth: month, recordedBy: req.memberId, session,
+          });
+          await logTransaction({
+            userId, type: 'credit_applied', amount: -creditAmount, referenceId: saving._id,
+            note: `K${creditAmount} of credit used for savings, month ${month}.`, groupId: req.groupId,
+          }, session);
+        }
+        await updateBankBalance(creditAmount > 0 ? cashAmount : amount, req.groupId, session);
       });
     } finally {
       await session.endSession();
@@ -180,6 +211,9 @@ exports.updateSaving = async (req, res) => {
       }
 
       const amountChanged = newAmount !== originalAmount;
+      if (amountChanged && (await findUnreversedApplied(req.groupScope, { sourceType: 'saving', sourceId: saving._id }, session)).length) {
+        throw Object.assign(new Error('This saving was paid partly from credit. Reverse it and record it again.'), { status: 400 });
+      }
       const monthChanged = newMonth !== saving.month;
       if (amountChanged || monthChanged) {
         const settings = await getSettings(req.groupId);
@@ -263,7 +297,13 @@ exports.reverseSaving = async (req, res) => {
       // Only `amount` was ever added to the bank balance at creation/update time
       // (see createSaving/updateSaving) — `fine` is descriptive-only on this record
       // and must not be included in the reversal.
-      await updateBankBalance(-saving.amount, req.groupId, session);
+      // Any credit that paid for part of this saving goes back to the member; the bank
+      // only gives back the cash part.
+      const restored = await restoreApplied({
+        groupScope: req.groupScope, groupId: req.groupId, match: { sourceType: 'saving', sourceId: saving._id },
+        recordedBy: req.memberId, note: `Savings entry reversed: ${cancelReason}`, session,
+      });
+      await updateBankBalance(restored ? -round2(saving.amount - restored) : -saving.amount, req.groupId, session);
       await logTransaction({
         userId: saving.userId,
         type: 'saving',
@@ -272,6 +312,12 @@ exports.reverseSaving = async (req, res) => {
         note: `Savings entry reversed: ${cancelReason}. Original amount K${saving.amount} reversed.`,
         groupId: req.groupId
       }, session);
+      if (restored) {
+        await logTransaction({
+          userId: saving.userId, type: 'credit_applied', amount: restored, referenceId: saving._id,
+          note: `K${restored} of credit returned: savings entry reversed.`, groupId: req.groupId,
+        }, session);
+      }
 
       saving.cancelled = true;
       saving.cancelledAt = new Date();
