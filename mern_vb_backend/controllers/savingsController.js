@@ -37,29 +37,38 @@ exports.createSaving = async (req, res) => {
     else if (month > 1 && amount < settings.minimumSavingsMonthly) fine = settings.savingsShortfallFine;
     else if (month <= 3 && amount > settings.maximumSavingsFirst3Months) return res.status(400).json({ error: `Cannot save more than K${settings.maximumSavingsFirst3Months.toLocaleString()} in the first 3 months` });
 
-    const saving = new Saving({
-      ...req.groupScope,
-      userId,
-      month,
-      amount,
-      date: savingDate,
-      ...(receivedAt ? { receivedAt } : {}),
-      fine,
-      interestEarned: interest
-    });
-
-    await saving.save();
-    await logTransaction({
-      userId,
-      type: 'saving',
-      amount,
-      referenceId: saving._id,
-      note: `Savings of K${amount} for month ${month}.`,
-      groupId: req.groupId,
-      createdAt: savingDate,
-      receivedAt,
-    });
-    await updateBankBalance(amount, req.groupId);
+    // One transaction: the saving, its Transaction and the bank balance commit together
+    // or not at all. The response is sent only after the commit.
+    const session = await mongoose.startSession();
+    let saving;
+    try {
+      await session.withTransaction(async () => {
+        saving = new Saving({
+          ...req.groupScope,
+          userId,
+          month,
+          amount,
+          date: savingDate,
+          ...(receivedAt ? { receivedAt } : {}),
+          fine,
+          interestEarned: interest
+        });
+        await saving.save({ session });
+        await logTransaction({
+          userId,
+          type: 'saving',
+          amount,
+          referenceId: saving._id,
+          note: `Savings of K${amount} for month ${month}.`,
+          groupId: req.groupId,
+          createdAt: savingDate,
+          receivedAt,
+        }, session);
+        await updateBankBalance(amount, req.groupId, session);
+      });
+    } finally {
+      await session.endSession();
+    }
     res.status(201).json(saving);
   } catch (err) {
     res.status(err.status || 500).json({ error: err.status ? err.message : 'Failed to save contribution', details: err.message });
@@ -85,95 +94,138 @@ exports.getAllSavings = async (req, res) => {
   }
 };
 
+// Fields an edit may change. `notes` is sent by the form but the model does not store
+// it, so it is accepted and ignored. Anything else is refused (it used to be copied
+// raw onto the document, which let a request move a saving to another group).
+const EDITABLE_SAVING_FIELDS = ['amount', 'month', 'date', 'receivedAt', 'username', 'notes'];
+
 // Update savings entry (admin, loan_officer, treasurer only)
 exports.updateSaving = async (req, res) => {
   const { savingId } = req.params;
-  const updates = req.body;
+  const updates = req.body || {};
   const allowedRoles = ['admin', 'loan_officer', 'treasurer'];
 
   if (!allowedRoles.includes(req.user.role)) {
     return res.status(403).json({ error: 'Forbidden: insufficient permissions' });
   }
 
+  const unknown = Object.keys(updates).filter((k) => !EDITABLE_SAVING_FIELDS.includes(k));
+  if (unknown.length) {
+    return res.status(400).json({ error: `These fields cannot be edited: ${unknown.join(', ')}` });
+  }
+  if (!mongoose.isValidObjectId(savingId)) {
+    return res.status(404).json({ error: 'Savings entry not found' });
+  }
+
+  const session = await mongoose.startSession();
   try {
-    const saving = await Saving.findOne({ _id: savingId, ...req.groupScope });
-    if (!saving) return res.status(404).json({ error: 'Savings entry not found' });
-
-    // receivedAt is handled explicitly (never via the raw key copy below): parsed as
-    // Africa/Lusaka, future/invalid rejected, null or '' clears it, absent leaves it.
+    // receivedAt: Africa/Lusaka, no future, null/'' clears, absent leaves it (throws 400).
     const receivedAtSent = Object.prototype.hasOwnProperty.call(updates, 'receivedAt');
-    const receivedAtValue = receivedAtSent ? parseReceivedAt(updates.receivedAt) : undefined; // throws 400
-    delete updates.receivedAt;
+    const receivedAtValue = receivedAtSent ? parseReceivedAt(updates.receivedAt) : undefined;
 
-    const originalAmount = saving.amount;
-    const newAmount = updates.amount || originalAmount;
-    const amountDifference = newAmount - originalAmount;
+    let result;
+    await session.withTransaction(async () => {
+      const saving = await Saving.findOne({ _id: savingId, ...req.groupScope }).session(session);
+      if (!saving) throw Object.assign(new Error('Savings entry not found'), { status: 404 });
+      if (saving.cancelled) throw Object.assign(new Error('Cannot edit a reversed savings entry'), { status: 400 });
+      if (saving.archived) throw Object.assign(new Error('Cannot edit a savings entry from a closed cycle'), { status: 400 });
 
-    if (updates.username) {
-      const member = await GroupMember.findOne({ name: updates.username, ...req.groupScope, active: true, deletedAt: null });
-      if (!member) return res.status(400).json({ error: 'Member not found' });
-      updates.userId = member._id;
-      delete updates.username;
-    }
-
-    if (updates.amount !== undefined || updates.month !== undefined) {
-      const settings = await getSettings(req.groupId);
-      const month = updates.month || saving.month;
-      const amount = updates.amount || saving.amount;
-
-      let fine = 0;
-      let interest = +(amount * (settings.savingsInterestRate / 100)).toFixed(2);
-
-      if (month === 1 && amount < settings.minimumSavingsMonth1) fine = settings.savingsShortfallFine;
-      else if (month > 1 && amount < settings.minimumSavingsMonthly) fine = settings.savingsShortfallFine;
-      else if (month <= 3 && amount > settings.maximumSavingsFirst3Months) {
-        return res.status(400).json({ error: `Cannot save more than K${settings.maximumSavingsFirst3Months.toLocaleString()} in the first 3 months` });
+      // The member cannot change: the original Transaction stays with them, so moving
+      // only the saving would break the records.
+      if (updates.username !== undefined) {
+        const member = await GroupMember.findOne({ _id: saving.userId, ...req.groupScope }).session(session);
+        if (!member || member.name !== updates.username) {
+          throw Object.assign(new Error('Reverse this entry and record it for the right member.'), { status: 400 });
+        }
       }
 
-      updates.fine = fine;
-      updates.interestEarned = interest;
-    }
-
-    Object.keys(updates).forEach(key => {
-      if (saving[key] !== undefined) {
-        saving[key] = updates[key];
+      const originalAmount = saving.amount;
+      let newAmount = originalAmount;
+      if (updates.amount !== undefined) {
+        newAmount = Number(updates.amount);
+        if (updates.amount === '' || !Number.isFinite(newAmount) || newAmount <= 0) {
+          throw Object.assign(new Error('Amount must be a number above 0'), { status: 400 });
+        }
       }
+      let newMonth = saving.month;
+      if (updates.month !== undefined) {
+        newMonth = Number(updates.month);
+        if (updates.month === '' || !Number.isInteger(newMonth) || newMonth < 1) {
+          throw Object.assign(new Error('Month must be a whole number, 1 or more'), { status: 400 });
+        }
+      }
+
+      // Date: only a changed day is validated (same role rule and cycle window as
+      // createSaving); an unchanged day keeps the stored date.
+      if (updates.date) {
+        const requested = new Date(updates.date);
+        if (Number.isNaN(requested.getTime())) throw Object.assign(new Error('Invalid date'), { status: 400 });
+        const dayOf = (d) => d.toISOString().split('T')[0];
+        if (dayOf(requested) !== dayOf(saving.date)) {
+          if (!['admin', 'treasurer'].includes(req.user.role)) {
+            throw Object.assign(new Error('Only admin or treasurer may backdate a savings entry'), { status: 403 });
+          }
+          saving.date = await resolveEntryDate(req.groupId, updates.date, session);
+        }
+      }
+
+      const amountChanged = newAmount !== originalAmount;
+      const monthChanged = newMonth !== saving.month;
+      if (amountChanged || monthChanged) {
+        const settings = await getSettings(req.groupId);
+        // Formula unchanged. The month is read as sent (a form sends text), so the
+        // first-month minimum still does not apply from an edit, exactly as before
+        // (docs/plan_payment_write_safety.md section 6).
+        const month = updates.month !== undefined ? updates.month : saving.month;
+        let fine = 0;
+        if (month === 1 && newAmount < settings.minimumSavingsMonth1) fine = settings.savingsShortfallFine;
+        else if (month > 1 && newAmount < settings.minimumSavingsMonthly) fine = settings.savingsShortfallFine;
+        else if (month <= 3 && newAmount > settings.maximumSavingsFirst3Months) {
+          throw Object.assign(new Error(`Cannot save more than K${settings.maximumSavingsFirst3Months.toLocaleString()} in the first 3 months`), { status: 400 });
+        }
+        saving.fine = fine;
+        saving.interestEarned = +(newAmount * (settings.savingsInterestRate / 100)).toFixed(2);
+        saving.amount = newAmount;
+        saving.month = newMonth;
+      }
+
+      if (receivedAtSent) {
+        if (receivedAtValue) saving.receivedAt = receivedAtValue;
+        else saving.set('receivedAt', undefined);
+        // Keep the original deposit's Transaction in step: the first transaction logged
+        // against this saving (ObjectIds are time-ordered). Adjustment rows are left alone.
+        const original = await Transaction.findOne({ referenceId: saving._id, type: 'saving', ...req.groupScope }).sort({ _id: 1 }).session(session);
+        if (original) {
+          if (receivedAtValue) original.receivedAt = receivedAtValue;
+          else original.set('receivedAt', undefined);
+          await original.save({ session });
+        }
+      }
+
+      await saving.save({ session });
+
+      const amountDifference = newAmount - originalAmount;
+      if (amountDifference !== 0) {
+        await updateBankBalance(amountDifference, req.groupId, session);
+        await logTransaction({
+          userId: saving.userId,
+          type: 'saving',
+          amount: amountDifference,
+          referenceId: saving._id,
+          note: `Savings adjustment: ${amountDifference > 0 ? '+' : ''}K${Math.abs(amountDifference)} for month ${saving.month}.`,
+          groupId: req.groupId
+        }, session);
+      }
+      result = saving._id;
     });
 
-    if (receivedAtSent) {
-      if (receivedAtValue) saving.receivedAt = receivedAtValue;
-      else saving.set('receivedAt', undefined);
-    }
-
-    await saving.save();
-
-    if (receivedAtSent) {
-      // Keep the original deposit's Transaction in step: the first transaction logged
-      // against this saving (ObjectIds are time-ordered). Adjustment rows are left alone.
-      const original = await Transaction.findOne({ referenceId: saving._id, type: 'saving', ...req.groupScope }).sort({ _id: 1 });
-      if (original) {
-        if (receivedAtValue) original.receivedAt = receivedAtValue;
-        else original.set('receivedAt', undefined);
-        await original.save();
-      }
-    }
-
-    if (amountDifference !== 0) {
-      await updateBankBalance(amountDifference, req.groupId);
-      await logTransaction({
-        userId: saving.userId,
-        type: 'saving',
-        amount: amountDifference,
-        referenceId: saving._id,
-        note: `Savings adjustment: ${amountDifference > 0 ? '+' : ''}K${Math.abs(amountDifference)} for month ${saving.month}.`,
-        groupId: req.groupId
-      });
-    }
-
-    const populatedSaving = await Saving.findById(savingId).populate('userId', 'name email');
+    // Respond only after the commit has landed.
+    const populatedSaving = await Saving.findById(result).populate('userId', 'name email');
     res.json({ message: 'Savings updated successfully', saving: populatedSaving });
   } catch (err) {
     res.status(err.status || 500).json({ error: err.status ? err.message : 'Failed to update savings', details: err.message });
+  } finally {
+    await session.endSession();
   }
 };
 
