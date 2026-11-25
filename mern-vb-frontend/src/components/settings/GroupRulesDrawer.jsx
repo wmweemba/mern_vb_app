@@ -4,7 +4,7 @@ import { toast } from 'sonner';
 import SlideoverDrawer from '../ui/SlideoverDrawer';
 import Select from '../ui/Select';
 import { API_BASE_URL } from '../../lib/utils';
-import { buildRulesPayload, formFromSettings } from '../../lib/groupRules';
+import { buildRulesPayload, formFromSettings, validateRulesForm } from '../../lib/groupRules';
 
 // Settings only (docs/plan_kamesha_demo.md Phase A): nothing in the app reads these
 // yet. Every default matches today's behaviour. Penalty amounts are blank until the
@@ -32,6 +32,8 @@ export default function GroupRulesDrawer({ open, onClose, onSaved, settings }) {
 
   async function handleSubmit(e) {
     e.preventDefault();
+    const problem = validateRulesForm(form);
+    if (problem) { setError(problem); return; }
     setSaving(true);
     setError(null);
     try {

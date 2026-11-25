@@ -3,7 +3,7 @@ import axios from 'axios';
 import { API_BASE_URL } from '../../lib/utils';
 import MemberSelect from '../../components/ui/MemberSelect';
 import ReceivedAtField from '../../components/ui/ReceivedAtField';
-import { nowLusakaInput, receivedAtPayload } from '../../lib/receivedAt';
+import { nowLusakaInput, receivedAtPayload, defaultReceivedAtForDate } from '../../lib/receivedAt';
 
 const inputCls = 'h-12 w-full border border-border-default rounded-md px-3.5 text-sm text-text-primary bg-surface-card focus:border-brand-primary focus:outline-none transition-colors placeholder:text-text-muted';
 const labelCls = 'block text-xs font-medium uppercase tracking-widest text-text-secondary mb-1';
@@ -20,7 +20,13 @@ const AddSavingsForm = ({ onSuccess, formId = 'add-savings-form' }) => {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
 
-  const handleChange = e => setForm({ ...form, [e.target.name]: e.target.value });
+  const handleChange = e => {
+    const { name, value } = e.target;
+    setForm({ ...form, [name]: value });
+    // A backdated entry must not claim it arrived "now": move the arrival day to the
+    // entry date and leave the time for the officer.
+    if (name === 'date') setReceivedAt(r => defaultReceivedAtForDate(value, r));
+  };
 
   const handleSubmit = async e => {
     e.preventDefault();

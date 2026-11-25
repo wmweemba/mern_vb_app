@@ -125,6 +125,41 @@ describe('validators', () => {
   });
 });
 
+describe('penaltyRules clearing', () => {
+  test('null clears each rule; the validator accepts null for every field', () => {
+    const r = validatePenaltyRules({
+      enabled: false, meetingRule: null, paymentDeadline: null, nonPaymentCutoff: null,
+      latePaymentFee: null, missedSavingsFine: null, missedInstalmentRate: null, endOfScheduleFine: null,
+    });
+    expect(r.error).toBeUndefined();
+    expect(r.value.meetingRule).toEqual({ weekday: null, nth: null });
+  });
+
+  test('a cleared value is cleared in the database, and enabling with anything missing is still refused', async () => {
+    await GroupSettings.create(base());
+    expect((await put({ penaltyRules: penalty })).statusCode).toBe(200);
+    // clear one fee and one pair while keeping rules enabled -> refused, nothing changes
+    let res = await put({ penaltyRules: { latePaymentFee: null } });
+    expect(res.statusCode).toBe(400);
+    expect(res.body.error).toMatch(/latePaymentFee/);
+    expect((await GroupSettings.findOne({ groupId: GROUP })).penaltyRules.latePaymentFee).toBe(200);
+    // disable and clear together -> accepted
+    res = await put({ penaltyRules: { enabled: false, latePaymentFee: null, meetingRule: null } });
+    expect(res.statusCode).toBe(200);
+    const pr = (await GroupSettings.findOne({ groupId: GROUP })).penaltyRules;
+    expect(pr.enabled).toBe(false);
+    expect(pr.latePaymentFee).toBeNull();
+    expect(pr.meetingRule.weekday).toBeNull();
+    expect(pr.missedSavingsFine).toBe(500);
+  });
+
+  test('a half-filled pair is refused', async () => {
+    await GroupSettings.create(base());
+    expect(validatePenaltyRules({ meetingRule: { weekday: 6 } }).error).toBeTruthy();
+    expect(validatePenaltyRules({ paymentDeadline: { daysBeforeMeeting: 1 } }).error).toBeTruthy();
+  });
+});
+
 describe('PUT /api/group-settings (allowlist + lock)', () => {
   test('saves all rule settings and returns them', async () => {
     await GroupSettings.create(base());

@@ -57,32 +57,50 @@ function validatePenaltyRules(input) {
     if (typeof input.enabled !== 'boolean') return bad('penaltyRules.enabled must be true or false');
     out.enabled = input.enabled;
   }
+  // null clears a rule (it can then not be enabled until set again).
   if (input.meetingRule !== undefined) {
-    const m = input.meetingRule || {};
-    if (!Number.isInteger(m.weekday) || m.weekday < 0 || m.weekday > 6) return bad('penaltyRules.meetingRule.weekday must be 0 (Sunday) to 6 (Saturday)');
-    if (!Number.isInteger(m.nth) || m.nth < 1 || m.nth > 5) return bad('penaltyRules.meetingRule.nth must be 1 to 5');
-    out.meetingRule = { weekday: m.weekday, nth: m.nth };
+    if (input.meetingRule === null) {
+      out.meetingRule = { weekday: null, nth: null };
+    } else {
+      const m = input.meetingRule || {};
+      if (!Number.isInteger(m.weekday) || m.weekday < 0 || m.weekday > 6) return bad('penaltyRules.meetingRule.weekday must be 0 (Sunday) to 6 (Saturday)');
+      if (!Number.isInteger(m.nth) || m.nth < 1 || m.nth > 5) return bad('penaltyRules.meetingRule.nth must be 1 to 5');
+      out.meetingRule = { weekday: m.weekday, nth: m.nth };
+    }
   }
   if (input.paymentDeadline !== undefined) {
-    const d = input.paymentDeadline || {};
-    if (!Number.isInteger(d.daysBeforeMeeting) || d.daysBeforeMeeting < 0 || d.daysBeforeMeeting > 6) return bad('penaltyRules.paymentDeadline.daysBeforeMeeting must be a whole number from 0 to 6');
-    if (typeof d.time !== 'string' || !HHMM.test(d.time)) return bad('penaltyRules.paymentDeadline.time must be HH:mm');
-    out.paymentDeadline = { daysBeforeMeeting: d.daysBeforeMeeting, time: d.time };
+    if (input.paymentDeadline === null) {
+      out.paymentDeadline = { daysBeforeMeeting: null, time: null };
+    } else {
+      const d = input.paymentDeadline || {};
+      if (!Number.isInteger(d.daysBeforeMeeting) || d.daysBeforeMeeting < 0 || d.daysBeforeMeeting > 6) return bad('penaltyRules.paymentDeadline.daysBeforeMeeting must be a whole number from 0 to 6');
+      if (typeof d.time !== 'string' || !HHMM.test(d.time)) return bad('penaltyRules.paymentDeadline.time must be HH:mm');
+      out.paymentDeadline = { daysBeforeMeeting: d.daysBeforeMeeting, time: d.time };
+    }
   }
   if (input.nonPaymentCutoff !== undefined) {
-    const c = input.nonPaymentCutoff || {};
-    if (typeof c.time !== 'string' || !HHMM.test(c.time)) return bad('penaltyRules.nonPaymentCutoff.time must be HH:mm');
-    out.nonPaymentCutoff = { time: c.time };
+    if (input.nonPaymentCutoff === null) {
+      out.nonPaymentCutoff = { time: null };
+    } else {
+      const c = input.nonPaymentCutoff || {};
+      if (typeof c.time !== 'string' || !HHMM.test(c.time)) return bad('penaltyRules.nonPaymentCutoff.time must be HH:mm');
+      out.nonPaymentCutoff = { time: c.time };
+    }
   }
   for (const key of ['latePaymentFee', 'missedSavingsFine', 'endOfScheduleFine']) {
     if (input[key] === undefined) continue;
+    if (input[key] === null) { out[key] = null; continue; }
     if (!isNum(input[key]) || input[key] < 0) return bad(`penaltyRules.${key} must be a number, 0 or more`);
     out[key] = input[key];
   }
   if (input.missedInstalmentRate !== undefined) {
     const r = input.missedInstalmentRate;
-    if (!isNum(r) || r < 0 || r > 100) return bad('penaltyRules.missedInstalmentRate must be a number from 0 to 100');
-    out.missedInstalmentRate = r;
+    if (r === null) {
+      out.missedInstalmentRate = null;
+    } else {
+      if (!isNum(r) || r < 0 || r > 100) return bad('penaltyRules.missedInstalmentRate must be a number from 0 to 100');
+      out.missedInstalmentRate = r;
+    }
   }
   return { value: out };
 }

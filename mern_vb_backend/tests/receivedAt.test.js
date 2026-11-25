@@ -348,3 +348,85 @@ describe('PUT /api/loans/repay (mark installment paid) receivedAt', () => {
     expect(l.installments[0].payments[0].receivedAt.toISOString()).toBe('2026-11-14T03:24:00.000Z');
   });
 });
+
+describe('savings edit: receivedAt correction', () => {
+  const edit = (id, body) => request(app).put(`/api/savings/${id}`).set('Authorization', AUTH).send(body);
+  const create = async (extra = {}) => {
+    await request(app).post('/api/savings').set('Authorization', AUTH)
+      .send({ username: 'Alice Banda', month: 5, amount: 1000, ...extra }).expect(201);
+    return M.Saving().findOne({});
+  };
+
+  test('a saving that has receivedAt: parsed as Lusaka time, Transaction kept in step', async () => {
+    await seedBase();
+    const s = await create({ receivedAt: '2026-11-14T05:24' });
+    await edit(s._id, { receivedAt: '2026-11-14T06:10' }).expect(200);
+    expect((await M.Saving().findById(s._id)).receivedAt.toISOString()).toBe('2026-11-14T04:10:00.000Z');
+    expect((await M.Transaction().findOne({ type: 'saving' })).receivedAt.toISOString()).toBe('2026-11-14T04:10:00.000Z');
+  });
+
+  test('a saving that lacks receivedAt can have one set', async () => {
+    await seedBase();
+    const s = await create();
+    expect(s.receivedAt).toBeUndefined();
+    await edit(s._id, { receivedAt: '2026-11-14T05:24' }).expect(200);
+    expect((await M.Saving().findById(s._id)).receivedAt.toISOString()).toBe('2026-11-14T03:24:00.000Z');
+    expect((await M.Transaction().findOne({ type: 'saving' })).receivedAt.toISOString()).toBe('2026-11-14T03:24:00.000Z');
+  });
+
+  test('future or invalid time is rejected and nothing changes, even with other edits in the body', async () => {
+    await seedBase();
+    const s = await create({ receivedAt: '2026-11-14T05:24' });
+    await edit(s._id, { receivedAt: '2999-01-01T10:00', amount: 5000 }).expect(400);
+    await edit(s._id, { receivedAt: 'nonsense' }).expect(400);
+    const after = await M.Saving().findById(s._id);
+    expect(after.receivedAt.toISOString()).toBe('2026-11-14T03:24:00.000Z');
+    expect(after.amount).toBe(1000);
+    expect((await M.BankBalance().findOne({})).balance).toBe(1000);
+  });
+
+  test('null (or empty) clears it on the saving and its original transaction', async () => {
+    await seedBase();
+    const s = await create({ receivedAt: '2026-11-14T05:24' });
+    await edit(s._id, { receivedAt: null }).expect(200);
+    expect((await M.Saving().findById(s._id)).receivedAt).toBeUndefined();
+    expect((await M.Transaction().findOne({ type: 'saving' })).receivedAt).toBeUndefined();
+  });
+
+  test('an edit that does not mention receivedAt leaves it alone; an amount change leaves adjustment rows without one', async () => {
+    await seedBase();
+    const s = await create({ receivedAt: '2026-11-14T05:24' });
+    await edit(s._id, { amount: 1500 }).expect(200);
+    expect((await M.Saving().findById(s._id)).receivedAt.toISOString()).toBe('2026-11-14T03:24:00.000Z');
+    const txs = await M.Transaction().find({ type: 'saving' }).sort({ _id: 1 });
+    expect(txs).toHaveLength(2);
+    expect(txs[0].receivedAt).toBeDefined();
+    expect(txs[1].receivedAt).toBeUndefined();
+    await edit(s._id, { receivedAt: '2026-11-14T07:00' }).expect(200);
+    const after = await M.Transaction().find({ type: 'saving' }).sort({ _id: 1 });
+    expect(after[0].receivedAt.toISOString()).toBe('2026-11-14T05:00:00.000Z');
+    expect(after[1].receivedAt).toBeUndefined();
+  });
+
+  test('a backdated saving with no receivedAt stays unset (skipped field)', async () => {
+    await seedBase();
+    const s = await create({ date: new Date().toISOString() });
+    expect(s.receivedAt).toBeUndefined();
+  });
+});
+
+describe('group settings route is admin-only', () => {
+  test('a non-admin gets 403 and nothing changes', async () => {
+    const groupSettingsRouter = require('../routes/groupSettings');
+    // The route's own role guard (the shared resolveGroup mock always yields an admin).
+    const layer = groupSettingsRouter.stack.find(l => l.route && l.route.path === '/' && l.route.methods.put);
+    const guard = layer.route.stack.map(h => h.handle).find(h => h.length === 3 && h.toString().includes('insufficient'));
+    const res = { statusCode: 200, status(c) { this.statusCode = c; return this; }, json(b) { this.body = b; return this; } };
+    let called = false;
+    guard({ user: { role: 'treasurer' } }, res, () => { called = true; });
+    expect(called).toBe(false);
+    expect(res.statusCode).toBe(403);
+    guard({ user: { role: 'admin' } }, res, () => { called = true; });
+    expect(called).toBe(true);
+  });
+});

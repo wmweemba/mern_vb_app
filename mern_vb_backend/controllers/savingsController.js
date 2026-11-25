@@ -2,6 +2,7 @@ const mongoose = require('mongoose');
 const Saving = require('../models/Savings');
 const Loan = require('../models/Loans');
 const GroupMember = require('../models/GroupMember');
+const Transaction = require('../models/Transaction');
 const { logTransaction } = require('./transactionController');
 const { updateBankBalance } = require('./bankBalanceController');
 const { getSettings } = require('./groupSettingsController');
@@ -98,6 +99,12 @@ exports.updateSaving = async (req, res) => {
     const saving = await Saving.findOne({ _id: savingId, ...req.groupScope });
     if (!saving) return res.status(404).json({ error: 'Savings entry not found' });
 
+    // receivedAt is handled explicitly (never via the raw key copy below): parsed as
+    // Africa/Lusaka, future/invalid rejected, null or '' clears it, absent leaves it.
+    const receivedAtSent = Object.prototype.hasOwnProperty.call(updates, 'receivedAt');
+    const receivedAtValue = receivedAtSent ? parseReceivedAt(updates.receivedAt) : undefined; // throws 400
+    delete updates.receivedAt;
+
     const originalAmount = saving.amount;
     const newAmount = updates.amount || originalAmount;
     const amountDifference = newAmount - originalAmount;
@@ -133,7 +140,23 @@ exports.updateSaving = async (req, res) => {
       }
     });
 
+    if (receivedAtSent) {
+      if (receivedAtValue) saving.receivedAt = receivedAtValue;
+      else saving.set('receivedAt', undefined);
+    }
+
     await saving.save();
+
+    if (receivedAtSent) {
+      // Keep the original deposit's Transaction in step: the first transaction logged
+      // against this saving (ObjectIds are time-ordered). Adjustment rows are left alone.
+      const original = await Transaction.findOne({ referenceId: saving._id, type: 'saving', ...req.groupScope }).sort({ _id: 1 });
+      if (original) {
+        if (receivedAtValue) original.receivedAt = receivedAtValue;
+        else original.set('receivedAt', undefined);
+        await original.save();
+      }
+    }
 
     if (amountDifference !== 0) {
       await updateBankBalance(amountDifference, req.groupId);
@@ -150,7 +173,7 @@ exports.updateSaving = async (req, res) => {
     const populatedSaving = await Saving.findById(savingId).populate('userId', 'name email');
     res.json({ message: 'Savings updated successfully', saving: populatedSaving });
   } catch (err) {
-    res.status(500).json({ error: 'Failed to update savings', details: err.message });
+    res.status(err.status || 500).json({ error: err.status ? err.message : 'Failed to update savings', details: err.message });
   }
 };
 

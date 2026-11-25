@@ -1,6 +1,8 @@
 import React, { useState } from 'react';
 import axios from 'axios';
 import { API_BASE_URL } from '../../lib/utils';
+import ReceivedAtField from '../../components/ui/ReceivedAtField';
+import { isoToLusakaInput, isCompleteReceivedAt } from '../../lib/receivedAt';
 
 const EditSavingsForm = ({ saving, onSuccess, onCancel }) => {
   const [form, setForm] = useState({
@@ -10,6 +12,8 @@ const EditSavingsForm = ({ saving, onSuccess, onCancel }) => {
     date: saving.date ? new Date(saving.date).toISOString().split('T')[0] : '',
     notes: saving.notes || '',
   });
+  const initialReceivedAt = isoToLusakaInput(saving.receivedAt);
+  const [receivedAt, setReceivedAt] = useState(initialReceivedAt);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   const [success, setSuccess] = useState(false);
@@ -23,8 +27,19 @@ const EditSavingsForm = ({ saving, onSuccess, onCancel }) => {
     setLoading(true);
     setError('');
     setSuccess(false);
+    if (receivedAt && !isCompleteReceivedAt(receivedAt)) {
+      setError('Add the time the money arrived, or clear that field.');
+      setLoading(false);
+      return;
+    }
     try {
-      await axios.put(`${API_BASE_URL}/savings/${saving._id}`, form);
+      const payload = { ...form };
+      // Only send the arrival time when it was changed. Cleared (or half-filled) means
+      // remove it: null. An untouched value is left alone.
+      if (receivedAt !== initialReceivedAt) {
+        payload.receivedAt = isCompleteReceivedAt(receivedAt) ? receivedAt : null;
+      }
+      await axios.put(`${API_BASE_URL}/savings/${saving._id}`, payload);
       setSuccess(true);
       if (onSuccess) onSuccess();
     } catch (err) {
@@ -74,6 +89,7 @@ const EditSavingsForm = ({ saving, onSuccess, onCancel }) => {
         className="border rounded px-3 py-2" 
         required 
       />
+      <ReceivedAtField id="edit-savings-received-at" value={receivedAt} onChange={setReceivedAt} />
       <textarea 
         name="notes" 
         value={form.notes} 
