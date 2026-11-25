@@ -19,7 +19,7 @@ exports.generateEnhancedReport = async (req, res) => {
   // finances the same way they did on a shared spreadsheet before — full
   // visibility for every member is the expected, often deliberately
   // transparency-driven behaviour, not an oversight to close off here. Only
-  // the write endpoints (createLoan, createSaving, repayInstallment, etc.)
+  // the write endpoints (createLoan, createSaving, etc.)
   // stay role-gated via allowRoles() on their routes.
 
   try {

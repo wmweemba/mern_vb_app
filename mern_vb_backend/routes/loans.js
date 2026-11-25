@@ -21,7 +21,6 @@ router.get('/export/pdf', verifyToken, resolveGroup, checkTrial, loanController.
 router.get('/accrue-month-end/preview', verifyToken, resolveGroup, checkTrial, loanController.previewMonthEndInterest);
 router.post('/accrue-month-end', verifyToken, resolveGroup, checkTrial, allowRoles('admin', 'treasurer'), loanController.runMonthEndInterest);
 router.get('/', verifyToken, resolveGroup, checkTrial, loanController.getAllLoans);
-router.put('/repay', verifyToken, resolveGroup, checkTrial, allowRoles('admin', 'loan_officer', 'treasurer'), loanController.repayInstallment);
 router.put('/:loanId', verifyToken, resolveGroup, checkTrial, allowRoles('admin', 'loan_officer', 'treasurer'), loanController.updateLoan);
 router.put('/:loanId/installments/:month/reverse', verifyToken, resolveGroup, checkTrial, allowRoles('admin', 'loan_officer', 'treasurer'), loanController.reverseInstallmentPayment);
 router.put('/:loanId/entries/:entryId/reverse', verifyToken, resolveGroup, checkTrial, allowRoles('admin', 'loan_officer', 'treasurer'), loanController.reverseRevolvingPayment);

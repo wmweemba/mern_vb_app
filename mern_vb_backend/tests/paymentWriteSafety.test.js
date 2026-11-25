@@ -9,6 +9,8 @@ jest.mock('@clerk/express', () => ({
     const a = req.headers?.authorization || '';
     if (a.startsWith('Bearer valid-admin-token')) return { userId: 'user_admin' };
     if (a.startsWith('Bearer valid-officer-token')) return { userId: 'user_officer' };
+    if (a.startsWith('Bearer valid-treasurer-token')) return { userId: 'user_treasurer' };
+    if (a.startsWith('Bearer valid-member-token')) return { userId: 'user_member' };
     return {};
   },
 }));
@@ -16,7 +18,8 @@ jest.mock('../middleware/resolveGroup', () => ({
   resolveGroup: (req, res, next) => {
     const mongoose = require('mongoose');
     const a = req.headers?.authorization || '';
-    const role = a.startsWith('Bearer valid-admin-token') ? 'admin' : a.startsWith('Bearer valid-officer-token') ? 'loan_officer' : null;
+    const role = a.startsWith('Bearer valid-admin-token') ? 'admin' : a.startsWith('Bearer valid-officer-token') ? 'loan_officer'
+      : a.startsWith('Bearer valid-treasurer-token') ? 'treasurer' : a.startsWith('Bearer valid-member-token') ? 'member' : null;
     if (!role) return res.status(401).json({ error: 'Unauthenticated' });
     req.groupId = mongoose.Types.ObjectId.createFromHexString('aaaaaaaaaaaaaaaaaaaaaaaa');
     req.memberId = mongoose.Types.ObjectId.createFromHexString('cccccccccccccccccccccccc');
@@ -52,6 +55,7 @@ const M = {
 };
 const ADMIN = 'Bearer valid-admin-token';
 const OFFICER = 'Bearer valid-officer-token';
+const TREASURER = 'Bearer valid-treasurer-token';
 
 let mongoServer;
 let app;
@@ -123,7 +127,7 @@ describe('1. savings edit validation', () => {
     const res = await edit(s._id, { username: 'Alice Banda' });
     expect(res.statusCode).toBe(400);
     expect(res.body.error).toMatch(/Reverse this entry/);
-    await edit(s._id, { username: 'Bob Phiri', amount: 1100, notes: 'typed but not stored' }).expect(200);
+    await edit(s._id, { username: 'Bob Phiri', amount: 1100, notes: 'typed and stored' }).expect(200);
   });
 
   test.each([[0], [-5], ['abc'], ['']])('amount %p is refused', async (amount) => {
@@ -424,5 +428,61 @@ describe('3. reversing a part-paid instalment', () => {
     expect(l.installments[0].paidAmount).toBe(1000);
     expect(l.installments[0].payments).toHaveLength(1);
     expect(await balance()).toBe(1000);
+  });
+});
+
+describe('savings: treasurer access and stored notes', () => {
+  test('a treasurer can record and back-date a saving; a member cannot record one', async () => {
+    await seedBase();
+    await addSaving(TREASURER).expect(201);
+    await addSaving(TREASURER, { date: '2026-11-10' }).expect(201);
+    await addSaving('Bearer valid-member-token').expect(403);
+    expect(await balance()).toBe(2000);
+  });
+
+  test('notes are stored on create, kept when not sent, changed and cleared on edit', async () => {
+    await seedBase();
+    const id = (await addSaving(ADMIN, { notes: '  K400 left from loan  ' }).expect(201)).body._id;
+    const notes = async () => (await M.Saving().findById(id)).notes;
+    expect(await notes()).toBe('K400 left from loan');
+    await edit(id, { amount: 1200 }).expect(200);
+    expect(await notes()).toBe('K400 left from loan');
+    await edit(id, { notes: 'corrected' }).expect(200);
+    expect(await notes()).toBe('corrected');
+    await edit(id, { notes: '' }).expect(200);
+    expect(await notes()).toBeUndefined();
+  });
+
+  test('notes that are not text or are too long are refused and nothing is written', async () => {
+    await seedBase();
+    await addSaving(ADMIN, { notes: { $gt: '' } }).expect(400);
+    await addSaving(ADMIN, { notes: 'x'.repeat(1001) }).expect(400);
+    expect(await M.Saving().countDocuments()).toBe(0);
+    expect(await balance()).toBe(0);
+  });
+});
+
+describe('loan edit: a part payment is never dropped', () => {
+  test('amount and duration edits are refused while an instalment is part paid', async () => {
+    await seedBase();
+    const inst = (month) => ({ month, principal: 2000, interest: 200, total: 2200, paidAmount: month === 1 ? 500 : 0, payments: month === 1 ? [{ amount: 500 }] : [] });
+    const loan = await M.Loan().create({ userId: BOB_ID, groupId: GROUP_A, amount: 4000, durationMonths: 2, interestRate: 10, installments: [inst(1), inst(2)] });
+    for (const body of [{ amount: 6000 }, { interestRate: 5 }, { durationMonths: 3 }]) {
+      const res = await request(app).put(`/api/loans/${loan._id}`).set('Authorization', ADMIN).send(body);
+      expect(res.statusCode).toBe(400);
+    }
+    const after = await M.Loan().findById(loan._id);
+    expect(after.installments[0].paidAmount).toBe(500);
+    expect(after.installments[0].payments).toHaveLength(1);
+    expect(after.installments).toHaveLength(2);
+    expect(await balance()).toBe(0);
+  });
+
+  test('the old mark-as-paid route is gone', async () => {
+    await seedBase();
+    const loan = await M.Loan().create({ userId: BOB_ID, groupId: GROUP_A, amount: 2000, durationMonths: 1, interestRate: 10, installments: [{ month: 1, principal: 2000, interest: 200, total: 2200 }] });
+    const res = await request(app).put('/api/loans/repay').set('Authorization', ADMIN).send({ username: 'Bob Phiri', loanId: loan._id, month: 1, paymentDate: new Date() });
+    expect(res.statusCode).toBeGreaterThanOrEqual(400);
+    expect((await M.Loan().findById(loan._id)).installments[0].paid).toBe(false);
   });
 });

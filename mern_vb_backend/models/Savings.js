@@ -11,6 +11,7 @@ const savingSchema = new mongoose.Schema({
     receivedAt: { type: Date },
     fine: { type: Number, default: 0 },
     interestEarned: { type: Number, default: 0 },
+    notes: { type: String, trim: true, maxlength: 1000 },
     cycleNumber: { type: Number },
     cycleEndDate: { type: Date },
     archived: { type: Boolean, default: false },

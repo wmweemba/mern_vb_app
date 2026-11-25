@@ -78,7 +78,7 @@ const EditSavingsForm = ({ saving, onSuccess, onCancel }) => {
       <ReceivedAtField id="edit-savings-received-at" value={receivedAt} onChange={setReceivedAt} />
       <div>
         <label htmlFor="edit-saving-notes" className={labelCls}>Notes (optional)</label>
-        <textarea id="edit-saving-notes" name="notes" value={form.notes} onChange={handleChange} placeholder="Any notes..." rows={3}
+        <textarea id="edit-saving-notes" name="notes" value={form.notes} onChange={handleChange} placeholder="Any notes..." rows={3} maxLength={1000}
           className="w-full border border-border-default rounded-md px-3.5 py-3 text-sm text-text-primary bg-surface-card focus:border-brand-primary focus:outline-none transition-colors placeholder:text-text-muted resize-none" />
       </div>
       <div className="pt-1">

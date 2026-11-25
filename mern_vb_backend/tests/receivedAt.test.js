@@ -334,21 +334,6 @@ describe('fine payment receivedAt', () => {
   });
 });
 
-describe('PUT /api/loans/repay (mark installment paid) receivedAt', () => {
-  test('records a payment row with the arrival time; invalid rejected', async () => {
-    await seedBase();
-    const loan = await seedLoan();
-    await request(app).put('/api/loans/repay').set('Authorization', AUTH)
-      .send({ username: 'Alice Banda', loanId: loan._id, month: 1, paymentDate: new Date().toISOString(), receivedAt: 'bad' }).expect(400);
-    await request(app).put('/api/loans/repay').set('Authorization', AUTH)
-      .send({ username: 'Alice Banda', loanId: loan._id, month: 1, paymentDate: new Date().toISOString(), receivedAt: '2026-11-14T05:24' }).expect(200);
-    const l = await M.Loan().findById(loan._id);
-    expect(l.installments[0].paid).toBe(true);
-    expect(l.installments[0].payments).toHaveLength(1);
-    expect(l.installments[0].payments[0].receivedAt.toISOString()).toBe('2026-11-14T03:24:00.000Z');
-  });
-});
-
 describe('savings edit: receivedAt correction', () => {
   const edit = (id, body) => request(app).put(`/api/savings/${id}`).set('Authorization', AUTH).send(body);
   const create = async (extra = {}) => {

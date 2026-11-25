@@ -10,9 +10,19 @@ const { resolveEntryDate } = require('../utils/cycleHelpers');
 const { parseReceivedAt } = require('../utils/receivedAt');
 const { Parser } = require('json2csv');
 
+// Optional free text kept with the entry. Returns '' when absent or blank.
+function parseNotes(input) {
+  if (input === undefined || input === null) return '';
+  if (typeof input !== 'string') throw Object.assign(new Error('Notes must be text'), { status: 400 });
+  const text = input.trim();
+  if (text.length > 1000) throw Object.assign(new Error('Notes can be at most 1000 characters'), { status: 400 });
+  return text;
+}
+
 exports.createSaving = async (req, res) => {
   const { username, month, amount, date } = req.body;
   try {
+    const notes = parseNotes(req.body.notes);
     const settings = await getSettings(req.groupId);
     // Optional arrival time (Africa/Lusaka). Validated up front; unset when not sent.
     const receivedAt = parseReceivedAt(req.body.receivedAt);
@@ -51,7 +61,8 @@ exports.createSaving = async (req, res) => {
           date: savingDate,
           ...(receivedAt ? { receivedAt } : {}),
           fine,
-          interestEarned: interest
+          interestEarned: interest,
+          ...(notes ? { notes } : {}),
         });
         await saving.save({ session });
         await logTransaction({
@@ -94,9 +105,8 @@ exports.getAllSavings = async (req, res) => {
   }
 };
 
-// Fields an edit may change. `notes` is sent by the form but the model does not store
-// it, so it is accepted and ignored. Anything else is refused (it used to be copied
-// raw onto the document, which let a request move a saving to another group).
+// Fields an edit may change. Anything else is refused (it used to be copied raw onto
+// the document, which let a request move a saving to another group).
 const EDITABLE_SAVING_FIELDS = ['amount', 'month', 'date', 'receivedAt', 'username', 'notes'];
 
 // Update savings entry (admin, loan_officer, treasurer only)
@@ -161,7 +171,7 @@ exports.updateSaving = async (req, res) => {
         const requested = new Date(updates.date);
         if (Number.isNaN(requested.getTime())) throw Object.assign(new Error('Invalid date'), { status: 400 });
         const dayOf = (d) => d.toISOString().split('T')[0];
-        if (dayOf(requested) !== dayOf(saving.date)) {
+        if (!saving.date || dayOf(requested) !== dayOf(saving.date)) {
           if (!['admin', 'treasurer'].includes(req.user.role)) {
             throw Object.assign(new Error('Only admin or treasurer may backdate a savings entry'), { status: 403 });
           }
@@ -188,6 +198,9 @@ exports.updateSaving = async (req, res) => {
         saving.amount = newAmount;
         saving.month = newMonth;
       }
+
+      // Absent leaves the notes alone; blank clears them.
+      if (updates.notes !== undefined) saving.set('notes', parseNotes(updates.notes) || undefined);
 
       if (receivedAtSent) {
         if (receivedAtValue) saving.receivedAt = receivedAtValue;

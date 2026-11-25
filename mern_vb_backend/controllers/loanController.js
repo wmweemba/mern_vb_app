@@ -1,6 +1,5 @@
 // Reverse a paid installment (admin, loan_officer, treasurer only)
 const mongoose = require('mongoose');
-const { parseReceivedAt } = require('../utils/receivedAt');
 
 exports.reverseInstallmentPayment = async (req, res) => {
   const { loanId, month } = req.params;
@@ -259,8 +258,15 @@ exports.updateLoan = async (req, res) => {
       return res.json({ message: 'Loan updated successfully', loan });
     }
 
-    const repaymentsStarted = loan.installments.some(inst => inst.paid);
+    // A part-paid instalment counts: rebuilding the schedule would drop that payment
+    // while the bank balance keeps the money.
+    const hasPartPayment = loan.installments.some(inst => !inst.paid && inst.paidAmount > 0);
+    const repaymentsStarted = hasPartPayment || loan.installments.some(inst => inst.paid);
     const restrictedFields = ['amount', 'interestRate'];
+
+    if (hasPartPayment && updates.durationMonths !== undefined && Number(updates.durationMonths) !== loan.durationMonths) {
+      return res.status(400).json({ error: 'Cannot edit durationMonths while an instalment is part paid. Reverse the part payment first.' });
+    }
 
     if (repaymentsStarted) {
       for (const field of restrictedFields) {
@@ -548,64 +554,6 @@ exports.getLoansByUser = async (req, res) => {
     res.json(loans);
   } catch (err) {
     res.status(500).json({ error: 'Failed to fetch loans' });
-  }
-};
-
-exports.repayInstallment = async (req, res) => {
-  const { username, loanId, month, paymentDate } = req.body;
-  try {
-    const settings = await getSettings(req.groupId);
-
-    const member = await GroupMember.findOne({ name: username, ...req.groupScope, active: true, deletedAt: null });
-    if (!member) return res.status(400).json({ error: 'Member not found' });
-    const userId = member._id;
-
-    const loan = await Loan.findOne({ _id: loanId, userId, ...req.groupScope });
-    if (!loan) return res.status(404).json({ error: 'Loan not found' });
-
-    const installment = loan.installments.find(inst => inst.month === month);
-    if (!installment) return res.status(400).json({ error: 'Invalid installment month' });
-    if (installment.paid) return res.status(400).json({ error: 'Installment already paid' });
-
-    const receivedAt = parseReceivedAt(req.body.receivedAt);
-
-    const now = new Date(paymentDate);
-    const dueDate = new Date(loan.createdAt);
-    dueDate.setMonth(dueDate.getMonth() + month);
-
-    if (now > dueDate) {
-      installment.penalties.lateInterest = +(installment.total * (settings.latePenaltyRate / 100)).toFixed(2);
-    }
-
-    const termEnd = new Date(loan.createdAt);
-    termEnd.setMonth(termEnd.getMonth() + loan.durationMonths);
-    if (now > termEnd) {
-      installment.penalties.overdueFine = settings.overdueFineAmount;
-    }
-
-    if (month === 1 && now < dueDate) {
-      const allUnpaid = loan.installments.every(inst => !inst.paid);
-      if (allUnpaid) {
-        installment.penalties.earlyPaymentCharge = settings.earlyPaymentCharge;
-      }
-    }
-
-    if (receivedAt) {
-      installment.payments.push({
-        amount: Math.max(0, +(installment.total - (installment.paidAmount || 0)).toFixed(2)),
-        receivedAt,
-        recordedAt: new Date(),
-      });
-    }
-    installment.paid = true;
-    installment.paymentDate = now;
-
-    loan.fullyPaid = loan.installments.every(inst => inst.paid);
-    await loan.save();
-
-    res.json({ message: 'Installment marked as paid', loan });
-  } catch (err) {
-    res.status(err.status || 500).json({ error: err.status ? err.message : 'Failed to record payment', details: err.message });
   }
 };
 

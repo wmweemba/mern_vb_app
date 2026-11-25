@@ -86,7 +86,7 @@ const AddSavingsForm = ({ onSuccess, formId = 'add-savings-form' }) => {
       <ReceivedAtField id={`${formId}-received-at`} value={receivedAt} onChange={setReceivedAt} />
       <div>
         <label className={labelCls}>Notes (optional)</label>
-        <textarea name="notes" value={form.notes} onChange={handleChange} placeholder="Any notes..." rows={3}
+        <textarea name="notes" value={form.notes} onChange={handleChange} placeholder="Any notes..." rows={3} maxLength={1000}
           className="w-full border border-border-default rounded-md px-3.5 py-3 text-sm text-text-primary bg-surface-card focus:border-brand-primary focus:outline-none transition-colors placeholder:text-text-muted resize-none" />
       </div>
       {loading && <p className="text-xs text-text-secondary">Saving...</p>}
