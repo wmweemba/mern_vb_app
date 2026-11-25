@@ -360,6 +360,8 @@ const ManagePaymentModal = ({ open, onClose, initialType = 'repayment' }) => {
             </>
           )}
 
+          {/* Messages sit with the buttons so they are always on screen. */}
+          <div className="sticky -bottom-6 -mx-6 -mb-6 px-6 pt-3 pb-6 bg-surface-card space-y-3">
           {success && (
             <p className="text-sm font-medium text-[#2D7A2D] bg-[#E8F5E8] rounded-lg px-3.5 py-2.5">
               {success}
@@ -382,7 +384,7 @@ const ManagePaymentModal = ({ open, onClose, initialType = 'repayment' }) => {
             </div>
           )}
 
-          <div className="flex gap-3 pt-1 sticky bottom-0 bg-surface-card pb-1">
+            <div className="flex gap-3">
             <button
               type="button"
               onClick={onClose}
@@ -397,6 +399,7 @@ const ManagePaymentModal = ({ open, onClose, initialType = 'repayment' }) => {
             >
               {submitLabel[type]}
             </button>
+          </div>
           </div>
         </form>
       </div>

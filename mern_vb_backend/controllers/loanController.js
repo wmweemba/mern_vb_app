@@ -563,6 +563,7 @@ exports.deleteLoan = async (req, res) => {
   const session = await mongoose.startSession();
 
   try {
+    let restored;
     await session.withTransaction(async () => {
       const loan = await Loan.findOne({ _id: loanId, ...req.groupScope }).session(session);
       if (!loan) {
@@ -601,8 +602,10 @@ exports.deleteLoan = async (req, res) => {
 
       await Loan.findByIdAndDelete(loanId).session(session);
 
-      res.json({ message: `Loan deleted successfully. K${restoreAmount} restored to bank balance.` });
+      restored = restoreAmount;
     });
+    // Respond only after the commit has landed.
+    res.json({ message: `Loan deleted successfully. K${restored} restored to bank balance.` });
   } catch (err) {
     const status = err.status || 500;
     res.status(status).json({ error: err.message || 'Failed to delete loan', details: err.message });

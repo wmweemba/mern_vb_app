@@ -406,8 +406,7 @@ export default function MembersPage() {
   const [drawerOpen, setDrawerOpen] = useState(false);
   // Credit shows only where there is credit history; groups without any see no change.
   const [creditBalances, setCreditBalances] = useState([]);
-  const [ownCredit, setOwnCredit] = useState(null);
-  const [creditView, setCreditView] = useState(null); // { userId, name } | { own: true }
+  const [creditView, setCreditView] = useState(null); // { userId, name }
 
   const canInvite = user && user.role !== 'member';
   const canEdit = user?.role === 'admin';
@@ -462,16 +461,10 @@ export default function MembersPage() {
   }, []);
 
   const fetchCredit = () => {
-    if (!user?.role) return;
-    if (user.role === 'member') {
-      axios.get(`${API_BASE_URL}/member-credit/me`)
-        .then(res => setOwnCredit(res.data?.history?.length ? res.data : null))
-        .catch(() => setOwnCredit(null));
-    } else {
-      axios.get(`${API_BASE_URL}/member-credit`)
-        .then(res => setCreditBalances(Array.isArray(res.data) ? res.data : []))
-        .catch(() => setCreditBalances([]));
-    }
+    if (!user?.role || user.role === 'member') return;
+    axios.get(`${API_BASE_URL}/member-credit`)
+      .then(res => setCreditBalances(Array.isArray(res.data) ? res.data : []))
+      .catch(() => setCreditBalances([]));
   };
 
   useEffect(() => {
@@ -501,13 +494,6 @@ export default function MembersPage() {
           </button>
         )}
       </div>
-
-      {ownCredit && (
-        <div className="bg-surface-card rounded-xl border border-border-default px-4 py-3 mb-4 flex items-center justify-between">
-          <p className="text-sm text-text-primary">Your credit: <span className="font-bold">{formatK(ownCredit.balance)}</span></p>
-          <button type="button" onClick={() => setCreditView({ own: true })} className="text-sm font-medium text-brand-primary underline">View history</button>
-        </div>
-      )}
 
       {/* Member list */}
       <div className="bg-surface-card rounded-xl border border-border-default px-4 mb-6">
@@ -551,7 +537,6 @@ export default function MembersPage() {
         open={!!creditView}
         onClose={() => setCreditView(null)}
         userId={creditView?.userId}
-        own={!!creditView?.own}
         name={creditView?.name}
         onChanged={fetchCredit}
       />
