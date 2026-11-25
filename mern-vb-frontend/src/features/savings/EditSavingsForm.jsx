@@ -1,10 +1,22 @@
 import React, { useState } from 'react';
 import axios from 'axios';
 import { API_BASE_URL } from '../../lib/utils';
+import { useAuth } from '../../store/auth';
 import ReceivedAtField from '../../components/ui/ReceivedAtField';
-import { isoToLusakaInput, isCompleteReceivedAt } from '../../lib/receivedAt';
+import {
+  isoToLusakaInput, isCompleteReceivedAt, receivedAtIncomplete, RECEIVED_AT_INCOMPLETE_MESSAGE,
+} from '../../lib/receivedAt';
 
+// UI_SPEC §6.7 buttons (pill primary / ghost) and §6.8 inputs (48px, label above).
+const inputCls = 'h-12 w-full border border-border-default rounded-md px-3.5 text-sm text-text-primary bg-surface-card focus:border-brand-primary focus:outline-none transition-colors placeholder:text-text-muted disabled:bg-surface-page disabled:text-text-secondary';
+const labelCls = 'block text-xs font-medium uppercase tracking-widest text-text-secondary mb-1';
+
+// The member cannot be changed (the original transaction stays with them): to move an
+// entry, reverse it and record it again for the right member.
 const EditSavingsForm = ({ saving, onSuccess, onCancel }) => {
+  const { user } = useAuth() || {};
+  // Only admin/treasurer may change an entry's date; others see it read-only.
+  const canChangeDate = ['admin', 'treasurer'].includes(user?.role);
   const [form, setForm] = useState({
     username: saving.userId?.name || '',
     month: saving.month,
@@ -16,7 +28,6 @@ const EditSavingsForm = ({ saving, onSuccess, onCancel }) => {
   const [receivedAt, setReceivedAt] = useState(initialReceivedAt);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
-  const [success, setSuccess] = useState(false);
 
   const handleChange = e => {
     setForm({ ...form, [e.target.name]: e.target.value });
@@ -24,23 +35,19 @@ const EditSavingsForm = ({ saving, onSuccess, onCancel }) => {
 
   const handleSubmit = async e => {
     e.preventDefault();
-    setLoading(true);
     setError('');
-    setSuccess(false);
-    if (receivedAt && !isCompleteReceivedAt(receivedAt)) {
-      setError('Add the time the money arrived, or clear that field.');
-      setLoading(false);
+    if (receivedAtIncomplete(receivedAt)) {
+      setError(RECEIVED_AT_INCOMPLETE_MESSAGE);
       return;
     }
+    setLoading(true);
     try {
       const payload = { ...form };
-      // Only send the arrival time when it was changed. Cleared (or half-filled) means
-      // remove it: null. An untouched value is left alone.
+      // Only send the arrival time when it was changed; cleared means remove it (null).
       if (receivedAt !== initialReceivedAt) {
         payload.receivedAt = isCompleteReceivedAt(receivedAt) ? receivedAt : null;
       }
       await axios.put(`${API_BASE_URL}/savings/${saving._id}`, payload);
-      setSuccess(true);
       if (onSuccess) onSuccess();
     } catch (err) {
       setError(err.response?.data?.error || 'Failed to update savings');
@@ -50,71 +57,43 @@ const EditSavingsForm = ({ saving, onSuccess, onCancel }) => {
   };
 
   return (
-    <form onSubmit={handleSubmit} className="bg-white rounded shadow p-4 w-full max-w-md mx-auto flex flex-col gap-3">
-      <h2 className="text-lg font-bold mb-2">Edit Savings Entry</h2>
-      <input 
-        name="username" 
-        value={form.username} 
-        onChange={handleChange} 
-        placeholder="Username" 
-        className="border rounded px-3 py-2" 
-        required 
-      />
-      <input 
-        name="month" 
-        value={form.month} 
-        onChange={handleChange} 
-        placeholder="Month (number)" 
-        type="number" 
-        min="1" 
-        className="border rounded px-3 py-2" 
-        required 
-      />
-      <input 
-        name="amount" 
-        value={form.amount} 
-        onChange={handleChange} 
-        placeholder="Amount" 
-        type="number" 
-        min="0" 
-        className="border rounded px-3 py-2" 
-        required 
-      />
-      <input 
-        name="date" 
-        value={form.date} 
-        onChange={handleChange} 
-        placeholder="Date" 
-        type="date" 
-        className="border rounded px-3 py-2" 
-        required 
-      />
-      <ReceivedAtField id="edit-savings-received-at" value={receivedAt} onChange={setReceivedAt} />
-      <textarea 
-        name="notes" 
-        value={form.notes} 
-        onChange={handleChange} 
-        placeholder="Notes (optional)" 
-        className="border rounded px-3 py-2" 
-      />
-      <div className="flex gap-2 mt-2">
-        <button 
-          type="submit" 
-          className="bg-blue-600 text-white rounded py-2 px-4" 
-          disabled={loading}
-        >
-          {loading ? 'Saving...' : 'Save Changes'}
-        </button>
-        <button 
-          type="button" 
-          className="bg-gray-300 text-gray-700 rounded py-2 px-4" 
-          onClick={onCancel}
-        >
-          Cancel
-        </button>
+    <form onSubmit={handleSubmit} className="space-y-4">
+      <div>
+        <label htmlFor="edit-saving-member" className={labelCls}>Member</label>
+        <input id="edit-saving-member" value={form.username} className={inputCls} disabled readOnly />
+        <p className="text-xs text-text-muted mt-1">To change the member, reverse this entry and record it again.</p>
       </div>
-      {success && <div className="text-green-600 text-sm mt-1">Savings updated successfully!</div>}
-      {error && <div className="text-red-500 text-sm mt-1">{error}</div>}
+      <div>
+        <label htmlFor="edit-saving-month" className={labelCls}>Month Number</label>
+        <input id="edit-saving-month" name="month" value={form.month} onChange={handleChange} type="number" min="1" step="1" className={inputCls} required />
+      </div>
+      <div>
+        <label htmlFor="edit-saving-amount" className={labelCls}>Amount (ZMW)</label>
+        <input id="edit-saving-amount" name="amount" value={form.amount} onChange={handleChange} type="number" min="0" step="any" className={inputCls} required />
+      </div>
+      <div>
+        <label htmlFor="edit-saving-date" className={labelCls}>Date</label>
+        <input id="edit-saving-date" name="date" value={form.date} onChange={handleChange} type="date" className={inputCls} disabled={!canChangeDate} required />
+      </div>
+      <ReceivedAtField id="edit-savings-received-at" value={receivedAt} onChange={setReceivedAt} />
+      <div>
+        <label htmlFor="edit-saving-notes" className={labelCls}>Notes (optional)</label>
+        <textarea id="edit-saving-notes" name="notes" value={form.notes} onChange={handleChange} placeholder="Any notes..." rows={3}
+          className="w-full border border-border-default rounded-md px-3.5 py-3 text-sm text-text-primary bg-surface-card focus:border-brand-primary focus:outline-none transition-colors placeholder:text-text-muted resize-none" />
+      </div>
+      <div className="pt-1">
+        {error && <p role="alert" className="text-sm text-status-overdue-text mb-3">{error}</p>}
+        <div className="flex gap-3">
+          <button type="button" onClick={onCancel}
+            className="flex-1 border border-border-default text-text-primary rounded-full px-5 py-2.5 text-sm font-medium hover:bg-surface-page transition-colors">
+            Cancel
+          </button>
+          <button type="submit" disabled={loading}
+            className="flex-1 bg-brand-primary hover:bg-brand-hover text-white rounded-full px-5 py-2.5 text-sm font-semibold transition-colors disabled:opacity-60">
+            {loading ? 'Saving…' : 'Save Changes'}
+          </button>
+        </div>
+      </div>
     </form>
   );
 };

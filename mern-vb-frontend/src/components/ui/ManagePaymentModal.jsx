@@ -5,7 +5,9 @@ import { API_BASE_URL } from '../../lib/utils';
 import MemberSelect from './MemberSelect';
 import Select from './Select';
 import ReceivedAtField from './ReceivedAtField';
-import { nowLusakaInput, receivedAtPayload } from '../../lib/receivedAt';
+import {
+  nowLusakaInput, receivedAtPayload, receivedAtIncomplete, RECEIVED_AT_INCOMPLETE_MESSAGE,
+} from '../../lib/receivedAt';
 
 const ManagePaymentModal = ({ open, onClose, initialType = 'repayment' }) => {
   const [type, setType] = useState(initialType);
@@ -22,9 +24,14 @@ const ManagePaymentModal = ({ open, onClose, initialType = 'repayment' }) => {
   const [chargeInterestShortfall, setChargeInterestShortfall] = useState(false);
   const [receivedAt, setReceivedAt] = useState(() => nowLusakaInput());
 
+  // The arrival time resets only when the modal opens (and after a successful save),
+  // never while the officer is typing or switching tabs.
+  useEffect(() => {
+    if (open) setReceivedAt(nowLusakaInput());
+  }, [open]);
+
   useEffect(() => {
     if (open) {
-      setReceivedAt(nowLusakaInput());
       setType(initialType);
       setSuccess('');
       setError('');
@@ -83,9 +90,13 @@ const ManagePaymentModal = ({ open, onClose, initialType = 'repayment' }) => {
 
   const handleSubmit = async e => {
     e.preventDefault();
-    setLoading(true);
     setSuccess('');
     setError('');
+    if ((type === 'fine' || type === 'repayment') && receivedAtIncomplete(receivedAt)) {
+      setError(RECEIVED_AT_INCOMPLETE_MESSAGE);
+      return;
+    }
+    setLoading(true);
 
     try {
       let response;
@@ -168,7 +179,7 @@ const ManagePaymentModal = ({ open, onClose, initialType = 'repayment' }) => {
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50">
-      <div className="bg-surface-card rounded-2xl p-6 w-full max-w-md mx-4 relative">
+      <div className="bg-surface-card rounded-2xl p-6 w-full max-w-md mx-4 relative max-h-[90vh] overflow-y-auto">
         <div className="flex items-center justify-between mb-5">
           <h2 className="text-lg font-semibold text-text-primary">Manage Payment</h2>
           <button onClick={onClose} className="text-text-secondary hover:text-text-primary transition-colors">
@@ -315,7 +326,7 @@ const ManagePaymentModal = ({ open, onClose, initialType = 'repayment' }) => {
             </p>
           )}
 
-          <div className="flex gap-3 pt-1">
+          <div className="flex gap-3 pt-1 sticky bottom-0 bg-surface-card pb-1">
             <button
               type="button"
               onClick={onClose}

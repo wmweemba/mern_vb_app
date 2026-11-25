@@ -3,12 +3,19 @@ import axios from 'axios';
 import { API_BASE_URL } from '../../lib/utils';
 import MemberSelect from '../../components/ui/MemberSelect';
 import ReceivedAtField from '../../components/ui/ReceivedAtField';
-import { nowLusakaInput, receivedAtPayload, defaultReceivedAtForDate } from '../../lib/receivedAt';
+import { useAuth } from '../../store/auth';
+import {
+  nowLusakaInput, receivedAtPayload, defaultReceivedAtForDate, receivedAtIncomplete, RECEIVED_AT_INCOMPLETE_MESSAGE,
+} from '../../lib/receivedAt';
 
 const inputCls = 'h-12 w-full border border-border-default rounded-md px-3.5 text-sm text-text-primary bg-surface-card focus:border-brand-primary focus:outline-none transition-colors placeholder:text-text-muted';
 const labelCls = 'block text-xs font-medium uppercase tracking-widest text-text-secondary mb-1';
 
 const AddSavingsForm = ({ onSuccess, formId = 'add-savings-form' }) => {
+  const { user } = useAuth() || {};
+  // The server only lets admin/treasurer back-date an entry, so every other role records
+  // savings dated now: no Date field, and no date is sent.
+  const canBackdate = ['admin', 'treasurer'].includes(user?.role);
   const [form, setForm] = useState({
     username: '',
     month: '',
@@ -30,10 +37,15 @@ const AddSavingsForm = ({ onSuccess, formId = 'add-savings-form' }) => {
 
   const handleSubmit = async e => {
     e.preventDefault();
-    setLoading(true);
     setError('');
+    if (receivedAtIncomplete(receivedAt)) {
+      setError(RECEIVED_AT_INCOMPLETE_MESSAGE);
+      return;
+    }
+    setLoading(true);
     try {
-      await axios.post(`${API_BASE_URL}/savings`, { ...form, ...receivedAtPayload(receivedAt) });
+      const { date, ...rest } = form;
+      await axios.post(`${API_BASE_URL}/savings`, { ...rest, ...(canBackdate && date ? { date } : {}), ...receivedAtPayload(receivedAt) });
       setForm({ username: '', month: '', amount: '', date: '', notes: '' });
       setReceivedAt(nowLusakaInput());
       if (onSuccess) onSuccess();
@@ -46,6 +58,9 @@ const AddSavingsForm = ({ onSuccess, formId = 'add-savings-form' }) => {
 
   return (
     <form id={formId} onSubmit={handleSubmit} className="space-y-4">
+      {error && (
+        <p role="alert" className="sticky top-0 z-10 bg-status-overdue-bg border border-status-overdue-text/30 text-status-overdue-text text-sm rounded-md px-3 py-2">{error}</p>
+      )}
       <div>
         <label className={labelCls}>Member</label>
         <MemberSelect
@@ -62,17 +77,18 @@ const AddSavingsForm = ({ onSuccess, formId = 'add-savings-form' }) => {
         <label className={labelCls}>Amount (ZMW)</label>
         <input name="amount" value={form.amount} onChange={handleChange} type="number" min="0" placeholder="0.00" className={inputCls} required />
       </div>
-      <div>
-        <label className={labelCls}>Date</label>
-        <input name="date" value={form.date} onChange={handleChange} type="date" className={inputCls} required />
-      </div>
+      {canBackdate && (
+        <div>
+          <label className={labelCls}>Date</label>
+          <input name="date" value={form.date} onChange={handleChange} type="date" className={inputCls} required />
+        </div>
+      )}
       <ReceivedAtField id={`${formId}-received-at`} value={receivedAt} onChange={setReceivedAt} />
       <div>
         <label className={labelCls}>Notes (optional)</label>
         <textarea name="notes" value={form.notes} onChange={handleChange} placeholder="Any notes..." rows={3}
           className="w-full border border-border-default rounded-md px-3.5 py-3 text-sm text-text-primary bg-surface-card focus:border-brand-primary focus:outline-none transition-colors placeholder:text-text-muted resize-none" />
       </div>
-      {error && <p className="text-xs text-status-overdue-text">{error}</p>}
       {loading && <p className="text-xs text-text-secondary">Saving...</p>}
     </form>
   );

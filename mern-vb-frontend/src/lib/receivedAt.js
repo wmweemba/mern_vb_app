@@ -44,3 +44,7 @@ export function defaultReceivedAtForDate(entryDate, current = '', now = new Date
   if ((current || '').slice(0, 10) === entryDate) return current;
   return entryDate === lusakaToday(now) ? nowLusakaInput(now) : `${entryDate}T`;
 }
+
+// A day without a time is neither complete nor skipped: block it with this message.
+export const RECEIVED_AT_INCOMPLETE_MESSAGE = 'Add the time the money arrived, or clear that field.';
+export const receivedAtIncomplete = (value) => !!value && !isCompleteReceivedAt(value);
