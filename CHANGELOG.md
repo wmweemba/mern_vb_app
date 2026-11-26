@@ -5,6 +5,26 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [3.23.0] - 2026-11-26
+
+Groundwork for Kamesha Village Bankers (plans: `docs/plan_kamesha_demo.md`, `docs/plan_payment_write_safety.md`, `docs/plan_member_credit.md`).
+
+### Added
+- **Group rule settings** in `GroupSettings`: forced borrowing (threshold rounding step), time-weighted savings interest, arrears interest, loan term by amount, and penalty rules. All are off by default, so no existing group changes. The settings drawer is built but hidden from Settings until the Kamesha phases that use it ship.
+- **When the money arrived (`receivedAt`).** Savings, loan repayments and fine payments record the arrival time in Africa/Lusaka time. Each instalment payment keeps its own time. Forms default to now and block an incomplete date or time.
+- **Member credit.** An append-only ledger (`MemberCredit`) for overpayments and future savings, with two new transaction types (`member_credit`, `credit_applied`) that the audit scripts count at their signed amount. Credit clears unpaid fines first, then overdue instalments. Reversals give credit back. A new cycle is refused while any member has credit, which must be paid out first. Admins, treasurers and loan officers record, apply, refund and reverse credit. Members see their own credit on the Dashboard. Member credit report with Excel and PDF.
+- **Overpayment check.** A loan payment above what is owed is refused until the officer chooses to keep the extra as credit.
+
+### Changed
+- Treasurers can record savings. Savings notes are now stored.
+- `PUT /loans/repay` (unused) is removed.
+
+### Fixed
+- **Payment writes are all-or-nothing.** Savings create and edit, fine payment, payout, loan create (scheduled and revolving) and loan edit each run in one transaction. Savings edits accept only known fields. Reversing a part-paid instalment now works. A loan edit cannot drop a part payment.
+- Toasts were not showing (the Toaster was never mounted). Payment modal messages stay on screen.
+- `scripts/auditBankBalance.js` counted reversed savings in its savings cross-check, reporting a false K1,400 mismatch on production.
+- Backend tests flaked when other local processes listened on 127.0.0.1. Supertest now connects over `::1`.
+
 ## [3.22.0] - 2026-11-11
 
 ### Changed
