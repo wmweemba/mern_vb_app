@@ -18,6 +18,8 @@ import AddFineModal from '../components/ui/AddFineModal';
 import FinesModal from '../components/ui/FinesModal';
 import ManageBankBalanceModal from '../components/ui/ManageBankBalanceModal';
 import BeginNewCycleModal from '../components/ui/BeginNewCycleModal';
+import CreditModal from '../components/credit/CreditModal';
+import { CREDIT_ROLES } from '../lib/memberCredit';
 import SlideoverDrawer from '../components/ui/SlideoverDrawer';
 import AddContributionForm from '../features/contributions/AddContributionForm';
 import RecordSocialFundExpenseForm from '../features/contributions/RecordSocialFundExpenseForm';
@@ -36,6 +38,7 @@ export default function OperationsPage() {
   const [showNewCycle, setShowNewCycle] = useState(false);
   const [showContribution, setShowContribution] = useState(false);
   const [showExpense, setShowExpense] = useState(false);
+  const [creditMode, setCreditMode] = useState(null); // 'deposit' | 'refund'
 
   const openPayment = (type) => {
     setPaymentType(type);
@@ -59,6 +62,20 @@ export default function OperationsPage() {
           description: 'Disburse funds to a member and reduce the group bank balance',
           roles: ['admin', 'treasurer', 'loan_officer'],
           action: () => openPayment('payout'),
+        },
+        {
+          icon: PiggyBank,
+          title: 'Future Savings',
+          description: 'Record money a member leaves with the group ahead of time',
+          roles: CREDIT_ROLES,
+          action: () => setCreditMode('deposit'),
+        },
+        {
+          icon: Wallet,
+          title: 'Pay Out Credit',
+          description: 'Pay a member back money held as their credit',
+          roles: CREDIT_ROLES,
+          action: () => setCreditMode('refund'),
         },
       ],
     },
@@ -193,6 +210,7 @@ export default function OperationsPage() {
         open={showBankBalance}
         onClose={() => setShowBankBalance(false)}
       />
+      <CreditModal open={!!creditMode} mode={creditMode || 'deposit'} onClose={() => setCreditMode(null)} />
       <BeginNewCycleModal
         isOpen={showNewCycle}
         onClose={() => setShowNewCycle(false)}

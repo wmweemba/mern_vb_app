@@ -15,7 +15,7 @@ const allowRoles = (...roles) => (req, res, next) => {
 };
 
 // Savings routes
-router.post('/', verifyToken, resolveGroup, checkTrial, allowRoles('admin', 'loan_officer'), savingsController.createSaving);
+router.post('/', verifyToken, resolveGroup, checkTrial, allowRoles('admin', 'treasurer', 'loan_officer'), savingsController.createSaving);
 router.get('/', verifyToken, resolveGroup, checkTrial, savingsController.getAllSavings);
 router.get('/user/:id', verifyToken, resolveGroup, checkTrial, savingsController.getSavingsByUser);
 router.put('/:savingId', verifyToken, resolveGroup, checkTrial, allowRoles('admin', 'loan_officer', 'treasurer'), savingsController.updateSaving);

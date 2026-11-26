@@ -4,6 +4,7 @@ import { BrowserRouter } from 'react-router-dom'
 import { ClerkProvider } from '@clerk/clerk-react'
 import './index.css'
 import App from './App.jsx'
+import { Toaster } from './components/ui/sonner'
 import { AuthProvider } from './store/auth.jsx'
 import { captureRefFromUrl } from './lib/signupRef'
 
@@ -63,6 +64,7 @@ function Root() {
       <BrowserRouter>
         <AuthProvider>
           <App />
+          <Toaster position="top-center" />
         </AuthProvider>
       </BrowserRouter>
     </ClerkProvider>

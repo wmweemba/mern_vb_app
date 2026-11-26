@@ -21,6 +21,7 @@ const Saving     = require('../models/Savings');
 const Loan       = require('../models/Loans');
 const Fine       = require('../models/Fine');
 const Transaction = require('../models/Transaction');
+const MemberCredit = require('../models/MemberCredit');
 
 const DRY_RUN = process.env.DRY_RUN !== 'false';
 
@@ -68,6 +69,7 @@ async function mergePair({ label, oldEmail, newEmail }) {
     Loan.updateMany({ userId: oldRec._id },         { $set: { userId: newRec._id } }),
     Fine.updateMany({ userId: oldRec._id },         { $set: { userId: newRec._id } }),
     Transaction.updateMany({ userId: oldRec._id }, { $set: { userId: newRec._id } }),
+    MemberCredit.updateMany({ userId: oldRec._id }, { $set: { userId: newRec._id } }),
   ]);
 
   oldRec.active    = false;

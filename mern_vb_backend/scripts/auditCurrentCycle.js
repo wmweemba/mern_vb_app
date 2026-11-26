@@ -40,6 +40,7 @@ const auditCurrentCycleBankBalance = async () => {
     let loanDisbursements = 0;
     let finePayments = 0;
     let otherTransactions = 0;
+    let memberCredit = 0;
     let payouts = 0;
     let cycleResets = 0;
 
@@ -93,6 +94,11 @@ const auditCurrentCycleBankBalance = async () => {
           payouts += Math.abs(amount);
           runningBalance -= Math.abs(amount); // Payouts decrease bank balance
           break;
+        case 'member_credit': // cash in/out of the member credit ledger (signed)
+        case 'credit_applied': // offsets the credit-funded part of a record (signed)
+          memberCredit += amount;
+          runningBalance += amount;
+          break;
         case 'cycle_reset':
           cycleResets += Math.abs(amount);
           runningBalance += amount; // Starting balance for new cycle
@@ -113,6 +119,7 @@ const auditCurrentCycleBankBalance = async () => {
     console.log(`🔄 Cycle Reset Balance:  +K${cycleResets.toFixed(2)}`);
     console.log(`❤️ Loan Disbursements:   -K${loanDisbursements.toFixed(2)}`);
     console.log(`🧡 Payouts:              -K${payouts.toFixed(2)}`);
+    console.log(`🪙 Member Credit (net):   K${memberCredit.toFixed(2)}`);
     console.log(`⚪ Other Transactions:   +K${otherTransactions.toFixed(2)}`);
     console.log('');
     
@@ -124,6 +131,7 @@ const auditCurrentCycleBankBalance = async () => {
     console.log(`+ Fine Payments:                K${finePayments.toFixed(2)}`);
     console.log(`- Loan Disbursements:           K${loanDisbursements.toFixed(2)}`);
     console.log(`- Payouts:                      K${payouts.toFixed(2)}`);
+    console.log(`+ Member Credit (net):          K${memberCredit.toFixed(2)}`);
     console.log(`+ Other:                        K${otherTransactions.toFixed(2)}`);
     console.log('-'.repeat(30));
     console.log(`CALCULATED BALANCE:             K${runningBalance.toFixed(2)}`);

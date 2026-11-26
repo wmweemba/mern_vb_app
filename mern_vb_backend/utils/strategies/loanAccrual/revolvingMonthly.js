@@ -179,6 +179,7 @@ function applyPayment(loan, paymentAmount, allocation = {}, ctx = {}) {
       interestAfter: effectiveInterestOutstanding,
       transactionId: ctx.transactionId,
       recordedBy: ctx.recordedBy,
+      ...(ctx.receivedAt ? { receivedAt: ctx.receivedAt } : {}),
     });
   }
 
@@ -194,6 +195,7 @@ function applyPayment(loan, paymentAmount, allocation = {}, ctx = {}) {
       interestAfter: loan.interestOutstanding,
       transactionId: ctx.transactionId,
       recordedBy: ctx.recordedBy,
+      ...(ctx.receivedAt ? { receivedAt: ctx.receivedAt } : {}),
     });
   }
   if (toPrincipal > 0) {
@@ -205,6 +207,7 @@ function applyPayment(loan, paymentAmount, allocation = {}, ctx = {}) {
       interestAfter: loan.interestOutstanding,
       transactionId: ctx.transactionId,
       recordedBy: ctx.recordedBy,
+      ...(ctx.receivedAt ? { receivedAt: ctx.receivedAt } : {}),
     });
   }
 

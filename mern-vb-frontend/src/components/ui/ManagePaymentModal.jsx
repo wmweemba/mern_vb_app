@@ -4,6 +4,12 @@ import { X } from 'lucide-react';
 import { API_BASE_URL } from '../../lib/utils';
 import MemberSelect from './MemberSelect';
 import Select from './Select';
+import ReceivedAtField from './ReceivedAtField';
+import CreditUseField from '../credit/CreditUseField';
+import { creditPayload, formatK } from '../../lib/memberCredit';
+import {
+  nowLusakaInput, receivedAtPayload, receivedAtIncomplete, RECEIVED_AT_INCOMPLETE_MESSAGE,
+} from '../../lib/receivedAt';
 
 const ManagePaymentModal = ({ open, onClose, initialType = 'repayment' }) => {
   const [type, setType] = useState(initialType);
@@ -18,6 +24,19 @@ const ManagePaymentModal = ({ open, onClose, initialType = 'repayment' }) => {
   const [activeLoan, setActiveLoan] = useState(null);
   const [toInterest, setToInterest] = useState('');
   const [chargeInterestShortfall, setChargeInterestShortfall] = useState(false);
+  const [receivedAt, setReceivedAt] = useState(() => nowLusakaInput());
+  const [creditUse, setCreditUse] = useState('');
+  const [creditRefresh, setCreditRefresh] = useState(0);
+  const [excess, setExcess] = useState(null);
+
+  // A confirmation belongs to the exact payment it was raised for.
+  useEffect(() => { setExcess(null); }, [open, type, username, amount, toInterest, creditUse]);
+
+  // The arrival time resets only when the modal opens (and after a successful save),
+  // never while the officer is typing or switching tabs.
+  useEffect(() => {
+    if (open) setReceivedAt(nowLusakaInput());
+  }, [open]);
 
   useEffect(() => {
     if (open) {
@@ -77,19 +96,31 @@ const ManagePaymentModal = ({ open, onClose, initialType = 'repayment' }) => {
   const requiresChargeConfirm = isRevolving && toInterest !== '' && Number(toInterest) > interestOutstanding;
   const interestShortfall = requiresChargeConfirm ? round2(Number(toInterest) - interestOutstanding) : 0;
 
-  const handleSubmit = async e => {
+  const handleSubmit = e => {
     e.preventDefault();
-    setLoading(true);
+    submitPayment(false);
+  };
+
+  const submitPayment = async (keepExcessAsCredit) => {
+    setExcess(null);
     setSuccess('');
     setError('');
+    if ((type === 'fine' || type === 'repayment') && receivedAtIncomplete(receivedAt)) {
+      setError(RECEIVED_AT_INCOMPLETE_MESSAGE);
+      return;
+    }
+    setLoading(true);
 
     try {
       let response;
 
       if (type === 'fine') {
-        response = await axios.post(`${API_BASE_URL}/payments/pay-fine`, { fineId });
+        response = await axios.post(`${API_BASE_URL}/payments/pay-fine`, { fineId, ...receivedAtPayload(receivedAt), ...creditPayload(creditUse) });
+        setCreditUse('');
+        setCreditRefresh(n => n + 1);
         setSuccess('Fine payment recorded!');
         setFineId('');
+        setReceivedAt(nowLusakaInput());
         const updatedFines = await axios.get(`${API_BASE_URL}/payments/unpaid-fines`);
         setUnpaidFines(updatedFines.data);
       } else {
@@ -97,6 +128,8 @@ const ManagePaymentModal = ({ open, onClose, initialType = 'repayment' }) => {
           ? `${API_BASE_URL}/payments/repayment`
           : `${API_BASE_URL}/payments/payout`;
         const payload = { username, amount: Number(amount), note };
+        if (type === 'repayment') Object.assign(payload, receivedAtPayload(receivedAt), creditPayload(creditUse));
+        if (type === 'repayment' && keepExcessAsCredit) payload.keepExcessAsCredit = true;
         if (type === 'repayment' && isRevolving && toInterest !== '') {
           const interestPart = Number(toInterest);
           payload.allocation = { toInterest: interestPart, toPrincipal: Number(amount) - interestPart };
@@ -123,6 +156,16 @@ const ManagePaymentModal = ({ open, onClose, initialType = 'repayment' }) => {
           setSuccess(type === 'repayment' ? 'Loan payment recorded!' : 'Payout recorded!');
         }
 
+        if (type === 'repayment' && (response.data.excessKeptAsCredit || response.data.creditUsed)) {
+          const extra = [
+            response.data.creditUsed ? `${formatK(response.data.creditUsed)} from credit` : '',
+            response.data.excessKeptAsCredit ? `${formatK(response.data.excessKeptAsCredit)} kept as credit` : '',
+          ].filter(Boolean).join(', ');
+          setSuccess(prev => `${prev} (${extra})`);
+        }
+        setCreditUse('');
+        setCreditRefresh(n => n + 1);
+
         window.dispatchEvent(new CustomEvent('loanDataChanged', { detail: { type, response: response.data } }));
         setUsername('');
         setAmount('');
@@ -130,8 +173,14 @@ const ManagePaymentModal = ({ open, onClose, initialType = 'repayment' }) => {
         setToInterest('');
         setChargeInterestShortfall(false);
         setActiveLoan(null);
+        setReceivedAt(nowLusakaInput());
       }
     } catch (err) {
+      // More than is owed: nothing has been recorded until the officer confirms.
+      if (type === 'repayment' && err.response?.status === 409 && err.response.data?.excess) {
+        setExcess(err.response.data.excess);
+        return;
+      }
       let errorMessage = 'Failed to record payment';
       if (err.response?.data?.error) {
         errorMessage = err.response.data.error;
@@ -161,7 +210,7 @@ const ManagePaymentModal = ({ open, onClose, initialType = 'repayment' }) => {
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50">
-      <div className="bg-surface-card rounded-2xl p-6 w-full max-w-md mx-4 relative">
+      <div className="bg-surface-card rounded-2xl p-6 w-full max-w-md mx-4 relative max-h-[90vh] overflow-y-auto">
         <div className="flex items-center justify-between mb-5">
           <h2 className="text-lg font-semibold text-text-primary">Manage Payment</h2>
           <button onClick={onClose} className="text-text-secondary hover:text-text-primary transition-colors">
@@ -204,6 +253,19 @@ const ManagePaymentModal = ({ open, onClose, initialType = 'repayment' }) => {
                   </option>
                 ))}
               </Select>
+              <div className="mt-4">
+                <CreditUseField
+                  member={(() => {
+                    const f = unpaidFines.find(x => x._id === fineId);
+                    const id = f?.userId?._id || f?.userId;
+                    return id ? { userId: id } : null;
+                  })()}
+                  kind="fine" total={unpaidFines.find(x => x._id === fineId)?.amount}
+                  value={creditUse} onChange={setCreditUse} refreshKey={creditRefresh} />
+              </div>
+              <div className="mt-4">
+                <ReceivedAtField id="fine-received-at" value={receivedAt} onChange={setReceivedAt} />
+              </div>
             </div>
           ) : (
             <>
@@ -277,6 +339,13 @@ const ManagePaymentModal = ({ open, onClose, initialType = 'repayment' }) => {
                   )}
                 </div>
               )}
+              {type === 'repayment' && (
+                <CreditUseField member={username ? { username } : null} kind="loan" total={amount}
+                  value={creditUse} onChange={setCreditUse} refreshKey={creditRefresh} />
+              )}
+              {type === 'repayment' && (
+                <ReceivedAtField id="repayment-received-at" value={receivedAt} onChange={setReceivedAt} />
+              )}
               <div>
                 <label className="block text-xs font-medium uppercase tracking-wider text-text-secondary mb-1.5">
                   Note (optional)
@@ -291,6 +360,8 @@ const ManagePaymentModal = ({ open, onClose, initialType = 'repayment' }) => {
             </>
           )}
 
+          {/* Messages sit with the buttons so they are always on screen. */}
+          <div className="sticky -bottom-6 -mx-6 -mb-6 px-6 pt-3 pb-6 bg-surface-card space-y-3">
           {success && (
             <p className="text-sm font-medium text-[#2D7A2D] bg-[#E8F5E8] rounded-lg px-3.5 py-2.5">
               {success}
@@ -302,7 +373,18 @@ const ManagePaymentModal = ({ open, onClose, initialType = 'repayment' }) => {
             </p>
           )}
 
-          <div className="flex gap-3 pt-1">
+          {excess !== null && (
+            <div className="border border-status-pending-text/40 rounded-md p-3" role="alertdialog" aria-label="Keep overpayment as credit">
+              <p className="text-sm font-medium text-text-primary">{formatK(excess)} more than is owed. Keep it as credit?</p>
+              <p className="text-xs text-text-secondary mt-1">Nothing has been recorded yet.</p>
+              <div className="flex justify-end gap-3 mt-3">
+                <button type="button" onClick={() => setExcess(null)} className="border border-border-default text-text-primary rounded-full px-4 py-2 text-sm font-medium">Go back</button>
+                <button type="button" disabled={loading} onClick={() => submitPayment(true)} className="bg-brand-primary hover:bg-brand-hover text-white rounded-full px-4 py-2 text-sm font-semibold disabled:opacity-60">Keep</button>
+              </div>
+            </div>
+          )}
+
+            <div className="flex gap-3">
             <button
               type="button"
               onClick={onClose}
@@ -317,6 +399,7 @@ const ManagePaymentModal = ({ open, onClose, initialType = 'repayment' }) => {
             >
               {submitLabel[type]}
             </button>
+          </div>
           </div>
         </form>
       </div>

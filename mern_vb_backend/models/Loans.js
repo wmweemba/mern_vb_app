@@ -15,6 +15,16 @@ const loanSchema = new mongoose.Schema({
     paidAmount: { type: Number, default: 0 },
     paid: { type: Boolean, default: false },
     paymentDate: Date,
+    // One row per payment applied to this installment, so a partly paid installment
+    // keeps every payment's arrival time (paymentDate is overwritten, this is not).
+    // receivedAt is optional; recordedAt is when it was captured. Cleared on reversal.
+    payments: [{
+      _id: false,
+      amount: { type: Number, required: true },
+      receivedAt: { type: Date },
+      creditAmount: { type: Number }, // part of `amount` that came from member credit
+      recordedAt: { type: Date, default: Date.now },
+    }],
     penalties: {
       lateInterest: { type: Number, default: 0 },
       overdueFine: { type: Number, default: 0 },
@@ -44,6 +54,7 @@ const loanSchema = new mongoose.Schema({
   interestOutstanding: { type: Number, default: 0 },
   entries: [{
     date: { type: Date, default: Date.now },
+    receivedAt: { type: Date }, // arrival time of a payment entry (optional); reversal entries carry none
     periodLabel: String, // e.g. '2026-07' — set on accrual/capitalisation entries only
     type: {
       type: String,

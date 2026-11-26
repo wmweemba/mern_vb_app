@@ -1,6 +1,7 @@
 const GroupSettings = require('../models/GroupSettings');
 const GroupTemplate = require('../models/GroupTemplate');
 const Transaction = require('../models/Transaction');
+const { applyRuleSettings } = require('../utils/groupRuleSettings');
 
 // Internal helper — used by other controllers to get settings for a specific group
 // Throws if no settings document exists
@@ -48,6 +49,10 @@ exports.updateGroupSettings = async (req, res) => {
       }
     }
 
+    const hasActivity = await Transaction.exists({ groupId: req.groupId, archived: { $ne: true } });
+    const rules = applyRuleSettings(settings, req.body, { hasActivity: !!hasActivity });
+    if (rules.error) return res.status(rules.status).json({ error: rules.error });
+
     await settings.save();
     res.json({ message: 'Group settings updated', settings });
   } catch (err) {
@@ -84,7 +89,11 @@ exports.updateGroupTemplate = async (req, res) => {
     }
 
     settings.templateKey = template.key;
-    settings.policies = template.policies;
+    // Set only the keys the template defines, so group-level policies a template
+    // does not carry (forcedBorrowing, savingsInterest, arrearsInterest) survive.
+    for (const [k, v] of Object.entries(template.toObject().policies)) {
+      settings.set(`policies.${k}`, v);
+    }
     if (applyDefaults) {
       for (const key of Object.keys(template.defaults)) {
         settings[key] = template.defaults[key];

@@ -202,6 +202,62 @@ function buildSavingsReport(savings) {
   };
 }
 
+const CREDIT_KIND_LABELS = {
+  overpayment: 'Overpayment',
+  deposit: 'Deposit',
+  applied_saving: 'Used for savings',
+  applied_loan: 'Used for loan',
+  applied_fine: 'Used for fine',
+  refund: 'Paid out',
+  reversal: 'Reversal',
+};
+
+// Which summary column a ledger row belongs in. A reversal counts against the column
+// of the row it undoes, so reversed money disappears from that column.
+function creditColumn(kind) {
+  if (kind === 'deposit' || kind === 'overpayment') return 'added';
+  if (kind === 'refund') return 'paidOut';
+  return 'used';
+}
+
+function buildMemberCreditReport(rows) {
+  const all = rows || [];
+  const byId = new Map(all.map(r => [String(r._id), r]));
+  const byMember = new Map();
+  const lines = all.map(r => {
+    const { memberId, member } = memberOf(r.userId);
+    const key = memberId || member;
+    if (!byMember.has(key)) byMember.set(key, { memberId, member, added: 0, used: 0, paidOut: 0, balance: 0 });
+    const m = byMember.get(key);
+    const original = r.kind === 'reversal' ? byId.get(String(r.reversalOf)) : r;
+    const column = creditColumn(original ? original.kind : 'applied_loan');
+    // 'added' is positive money in; 'used' and 'paidOut' are shown as positive amounts out.
+    m[column] += column === 'added' ? r.amount : -r.amount;
+    m.balance += r.amount;
+    return {
+      date: toISODate(r.createdAt),
+      memberId,
+      member,
+      kind: r.kind,
+      kindLabel: CREDIT_KIND_LABELS[r.kind] || r.kind,
+      purpose: r.purpose === 'future_savings' ? 'Future savings' : 'General',
+      forMonth: r.forMonth || '',
+      amount: round2(r.amount),
+      note: r.note || '',
+    };
+  }).sort(byMemberThenDate('date'));
+
+  const memberRows = [...byMember.values()]
+    .map(r => ({ ...r, added: round2(r.added), used: round2(r.used), paidOut: round2(r.paidOut), balance: round2(r.balance) }))
+    .sort((a, b) => a.member.localeCompare(b.member));
+  const sum = key => round2(memberRows.reduce((s, r) => s + r[key], 0));
+  return {
+    rows: memberRows,
+    lines,
+    summary: { memberCount: memberRows.length, added: sum('added'), used: sum('used'), paidOut: sum('paidOut'), balance: sum('balance') },
+  };
+}
+
 const TRANSACTION_TYPE_LABELS = {
   loan: 'Loan disbursed',
   saving: 'Saving',
@@ -215,6 +271,8 @@ const TRANSACTION_TYPE_LABELS = {
   social_fund_debit: 'Social fund out',
   fund_credit: 'Fund in',
   fund_debit: 'Fund out',
+  member_credit: 'Member credit',
+  credit_applied: 'Credit used',
 };
 
 function buildTransactionsReport(transactions, { type } = {}) {
@@ -255,5 +313,6 @@ module.exports = {
   buildLoansReport,
   buildSavingsReport,
   buildTransactionsReport,
+  buildMemberCreditReport,
   TRANSACTION_TYPE_LABELS,
 };

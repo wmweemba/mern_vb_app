@@ -121,6 +121,8 @@ async function recalculateAndSetBalance(session) {
       case 'payment':      calculatedBalance += tx.amount; break;
       case 'payout':       calculatedBalance -= tx.amount; break;
       case 'fine':         calculatedBalance += tx.amount; break;
+      case 'member_credit': // signed; see utils/memberCredit.js
+      case 'credit_applied': calculatedBalance += tx.amount; break;
       case 'cycle_reset':  break;
       default:             calculatedBalance += tx.amount;
     }
@@ -189,6 +191,8 @@ async function verify() {
       case 'payment':      calculatedBalance += tx.amount; break;
       case 'payout':       calculatedBalance -= tx.amount; break;
       case 'fine':         calculatedBalance += tx.amount; break;
+      case 'member_credit': // signed; see utils/memberCredit.js
+      case 'credit_applied': calculatedBalance += tx.amount; break;
       case 'cycle_reset':  break;
       default:             calculatedBalance += tx.amount;
     }

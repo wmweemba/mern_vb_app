@@ -5,6 +5,7 @@ import SlideoverDrawer from '../components/ui/SlideoverDrawer';
 import axios from 'axios';
 import { useAuth } from '../store/auth';
 import { API_BASE_URL } from '../lib/utils';
+import { reversalNotice } from '../lib/memberCredit';
 import { Accordion, AccordionItem, AccordionTrigger, AccordionContent } from '../components/ui/accordion';
 import { Dialog, DialogTrigger, DialogContent, DialogHeader, DialogTitle, DialogFooter } from '../components/ui/dialog';
 import { FaMoneyBillWave, FaCalendarAlt, FaCheckCircle, FaTimesCircle, FaInfoCircle } from 'react-icons/fa';
@@ -39,7 +40,7 @@ const PAYMENT_ENTRY_TYPES = ['interest_charge', 'interest_payment', 'principal_p
 
 // Revolving loans have no installment schedule — a running ledger of entries is the
 // single source of truth (docs/plan_configurable_group_rules.md Phase 2).
-const RevolvingLedger = ({ loan, user, onReversed }) => {
+const RevolvingLedger = ({ loan, user, onReversed, onNotice }) => {
   const principalBalance = loan.principalBalance || 0;
   const interestOutstanding = loan.interestOutstanding || 0;
   const entries = [...(loan.entries || [])].sort((a, b) => new Date(a.date) - new Date(b.date));
@@ -87,7 +88,9 @@ const RevolvingLedger = ({ loan, user, onReversed }) => {
     setReverseLoading(true);
     setReverseError('');
     try {
-      await axios.put(`${API_BASE_URL}/loans/${loan._id}/entries/${reversingEntry._id}/reverse`, { cancelReason });
+      const res = await axios.put(`${API_BASE_URL}/loans/${loan._id}/entries/${reversingEntry._id}/reverse`, { cancelReason });
+      const notice = reversalNotice(res.data);
+      if (onNotice) onNotice(notice);
       setReversingEntry(null);
       setCancelReason('');
       if (onReversed) onReversed();
@@ -215,6 +218,10 @@ const Loans = () => {
   const [reversing, setReversing] = useState({ loan: null, month: null });
   const [reverseLoading, setReverseLoading] = useState(false);
   const [reverseError, setReverseError] = useState('');
+  const [reverseNotice, setReverseNotice] = useState('');
+  // Shown on the page: the ledger that raised it is re-rendered by the refresh.
+  const [pageNotice, setPageNotice] = useState('');
+  useEffect(() => { setReverseNotice(''); setReverseError(''); }, [reversing.loan, reversing.month]);
   const [deletingLoan, setDeletingLoan] = useState(null);
   const [deleteLoading, setDeleteLoading] = useState(false);
   const [deleteError, setDeleteError] = useState('');
@@ -309,6 +316,12 @@ const Loans = () => {
 
       {loading && <div className="text-text-secondary text-sm">Loading...</div>}
       {error && <div className="text-status-overdue-text text-sm">{error}</div>}
+      {pageNotice && (
+        <div role="status" className="flex items-start justify-between gap-3 bg-status-pending-bg text-status-pending-text text-sm rounded-md px-3 py-2">
+          <span>{pageNotice}</span>
+          <button type="button" onClick={() => setPageNotice('')} className="text-xs font-semibold underline">Dismiss</button>
+        </div>
+      )}
 
       {!loading && !error && (
         <Accordion type="single" collapsible onValueChange={handleAccordionChange}>
@@ -338,7 +351,7 @@ const Loans = () => {
                     </div>
                   )}
                   {loan.accrualMode === 'revolving' ? (
-                    <RevolvingLedger loan={loan} user={user} onReversed={fetchLoans} />
+                    <RevolvingLedger loan={loan} user={user} onReversed={fetchLoans} onNotice={setPageNotice} />
                   ) : (
                   <div>
                     <div className="flex items-center justify-between mb-2">
@@ -375,7 +388,7 @@ const Loans = () => {
                                   Principal: K{Number(principalRemaining).toLocaleString()} remaining
                                 </span>
                               )}
-                              {canEditLoan && inst.paid && (
+                              {canEditLoan && (inst.paid || isPartial) && (
                                 <button
                                   className="px-2 py-1 bg-status-overdue-bg border border-status-overdue-text text-status-overdue-text rounded text-xs hover:opacity-80 transition-opacity"
                                   onClick={() => setReversing({ loan, month: inst.month })}
@@ -466,7 +479,20 @@ const Loans = () => {
         <Dialog open={true} onOpenChange={() => setReversing({ loan: null, month: null })}>
           <DialogContent>
             <DialogHeader><DialogTitle>Reverse Payment</DialogTitle></DialogHeader>
-            <div className="mb-2 text-sm">Are you sure you want to reverse the payment for <strong>Month {reversing.month}</strong> on loan for <strong>{reversing.loan.userId?.name}</strong>?</div>
+            {(() => {
+              const inst = reversing.loan.installments?.find(i => i.month === reversing.month);
+              const amount = inst ? (inst.paid ? (inst.paidAmount || inst.total) : (inst.paidAmount || 0)) : 0;
+              if (reverseNotice) {
+                return <div className="mb-2 text-sm text-text-primary">{reverseNotice}</div>;
+              }
+              return (
+                <div className="mb-2 text-sm">
+                  Reverse the payment for <strong>Month {reversing.month}</strong> on the loan for <strong>{reversing.loan.userId?.name}</strong>?
+                  {' '}<strong>K{Number(amount).toLocaleString()}</strong> will be taken back from the bank balance.
+                  {inst && !inst.paid && <span className="block text-xs text-text-secondary mt-1">This instalment is only part paid.</span>}
+                </div>
+              );
+            })()}
             {reverseError && <div className="text-status-overdue-text text-sm mb-2">{reverseError}</div>}
             <DialogFooter>
               <button
@@ -475,19 +501,26 @@ const Loans = () => {
                 onClick={async () => {
                   setReverseLoading(true); setReverseError('');
                   try {
-                    await axios.put(`${API_BASE_URL}/loans/${reversing.loan._id}/installments/${reversing.month}/reverse`);
-                    setReversing({ loan: null, month: null });
+                    const res = await axios.put(`${API_BASE_URL}/loans/${reversing.loan._id}/installments/${reversing.month}/reverse`);
                     fetchLoans();
+                    const notice = reversalNotice(res.data);
+                    if (notice) {
+                      // Keep the dialog open so the officer sees this before moving on.
+                      setReverseNotice(notice);
+                    } else {
+                      setReversing({ loan: null, month: null });
+                    }
                   } catch (err) {
                     setReverseError(err.response?.data?.error || 'Failed to reverse payment');
                   } finally { setReverseLoading(false); }
                 }}
+                style={reverseNotice ? { display: 'none' } : undefined}
               >{reverseLoading ? 'Reversing...' : 'Confirm Reversal'}</button>
               <button
                 className="border border-border-default text-text-primary rounded-full px-4 py-2 text-sm font-medium disabled:opacity-50"
                 onClick={() => setReversing({ loan: null, month: null })}
                 disabled={reverseLoading}
-              >Cancel</button>
+              >{reverseNotice ? 'Done' : 'Cancel'}</button>
             </DialogFooter>
           </DialogContent>
         </Dialog>

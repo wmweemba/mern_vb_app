@@ -4,6 +4,8 @@ import { toast } from 'sonner';
 import axios from 'axios';
 import { UserPlus, Pencil, RotateCw, Send, X } from 'lucide-react';
 import SlideoverDrawer from '../components/ui/SlideoverDrawer';
+import MemberCreditDrawer from '../components/credit/MemberCreditDrawer';
+import { formatK } from '../lib/memberCredit';
 import Select from '../components/ui/Select';
 import { API_BASE_URL } from '../lib/utils';
 import { useAuth } from '../store/auth';
@@ -42,7 +44,7 @@ function RoleBadge({ role }) {
   );
 }
 
-function MemberRow({ member, canSeeStatus, canEdit, onEdit, onSendInvite }) {
+function MemberRow({ member, canSeeStatus, canEdit, onEdit, onSendInvite, credit, onViewCredit }) {
   const [sending, setSending] = useState(false);
   const color = avatarColor(member.name);
   const initials = member.name
@@ -101,6 +103,15 @@ function MemberRow({ member, canSeeStatus, canEdit, onEdit, onSendInvite }) {
           title="Send invite email"
         >
           <Send size={13} className={sending ? 'animate-pulse' : ''} />
+        </button>
+      )}
+      {credit && (
+        <button
+          type="button"
+          onClick={() => onViewCredit(member)}
+          className="text-xs font-medium text-text-secondary border border-border-default rounded-full px-3 py-1 hover:bg-surface-page transition-colors flex-shrink-0"
+        >
+          Credit {formatK(credit.balance)}
         </button>
       )}
       <RoleBadge role={member.role} />
@@ -393,6 +404,9 @@ export default function MembersPage() {
   const [pending, setPending] = useState([]);
   const [loading, setLoading] = useState(true);
   const [drawerOpen, setDrawerOpen] = useState(false);
+  // Credit shows only where there is credit history; groups without any see no change.
+  const [creditBalances, setCreditBalances] = useState([]);
+  const [creditView, setCreditView] = useState(null); // { userId, name }
 
   const canInvite = user && user.role !== 'member';
   const canEdit = user?.role === 'admin';
@@ -446,6 +460,20 @@ export default function MembersPage() {
     fetchData();
   }, []);
 
+  const fetchCredit = () => {
+    if (!user?.role || user.role === 'member') return;
+    axios.get(`${API_BASE_URL}/member-credit`)
+      .then(res => setCreditBalances(Array.isArray(res.data) ? res.data : []))
+      .catch(() => setCreditBalances([]));
+  };
+
+  useEffect(() => {
+    fetchCredit();
+    window.addEventListener('loanDataChanged', fetchCredit);
+    return () => window.removeEventListener('loanDataChanged', fetchCredit);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [user?.role]);
+
   return (
     <div className="px-4 md:px-8 py-6 max-w-2xl mx-auto">
       {/* Header */}
@@ -484,6 +512,8 @@ export default function MembersPage() {
               canEdit={canEdit}
               onEdit={handleEditMember}
               onSendInvite={handleSendInvite}
+              credit={creditBalances.find(c => String(c.userId) === String(m._id))}
+              onViewCredit={(member) => setCreditView({ userId: member._id, name: member.name })}
             />
           ))
         )}
@@ -502,6 +532,14 @@ export default function MembersPage() {
           ))}
         </div>
       )}
+
+      <MemberCreditDrawer
+        open={!!creditView}
+        onClose={() => setCreditView(null)}
+        userId={creditView?.userId}
+        name={creditView?.name}
+        onChanged={fetchCredit}
+      />
 
       <InviteDrawer
         open={drawerOpen}

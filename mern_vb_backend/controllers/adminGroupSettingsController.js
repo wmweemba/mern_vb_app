@@ -1,5 +1,7 @@
 const GroupSettings = require('../models/GroupSettings');
+const Transaction = require('../models/Transaction');
 const { logAdminAction } = require('../utils/auditLog');
+const { applyRuleSettings } = require('../utils/groupRuleSettings');
 
 // GET /api/admin/groups/:groupId/settings
 exports.getSettings = async (req, res) => {
@@ -25,6 +27,9 @@ exports.updateSettings = async (req, res) => {
   for (const key of allowed) {
     if (req.body[key] !== undefined) settings[key] = req.body[key];
   }
+  const hasActivity = await Transaction.exists({ groupId: settings.groupId, archived: { $ne: true } });
+  const rules = applyRuleSettings(settings, req.body, { hasActivity: !!hasActivity });
+  if (rules.error) return res.status(rules.status).json({ error: rules.error });
   await settings.save();
 
   await logAdminAction({

@@ -174,7 +174,7 @@ const Savings = () => {
 
       {/* Edit Savings Modal */}
       <Dialog open={isEditModalOpen} onOpenChange={setIsEditModalOpen}>
-        <DialogContent className="max-w-md">
+        <DialogContent className="max-w-md max-h-[90vh] overflow-y-auto">
           <DialogHeader><DialogTitle>Edit Savings Entry</DialogTitle></DialogHeader>
           {editingSaving && (
             <EditSavingsForm

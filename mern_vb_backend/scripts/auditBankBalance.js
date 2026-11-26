@@ -47,6 +47,13 @@ function balanceEffect(type, amount) {
     case 'fine':
     case 'contribution':
       return amount;
+    // Member credit (docs/plan_member_credit.md). Both carry their SIGNED amount:
+    // member_credit is cash in/out of the credit ledger; credit_applied offsets the
+    // part of a saving/loan_payment/fine that credit paid for (negative when used,
+    // positive when a reversal gives it back). Explicit on purpose.
+    case 'member_credit':
+    case 'credit_applied':
+      return amount;
     case 'loan':
     case 'payout':
       return -amount;
@@ -104,7 +111,7 @@ async function findOrphanedBankBalances(Group, BankBalance) {
 
 // Returns { calculatedBalance, recordedBalance, difference, clean }
 async function auditGroup(groupId, groupLabel, models) {
-  const { Transaction, BankBalance, Savings, Loan } = models;
+  const { Transaction, BankBalance, Savings, Loan, MemberCredit } = models;
 
   console.log(`\n${'='.repeat(70)}`);
   console.log(`GROUP: ${groupLabel} (${groupId})`);
@@ -174,11 +181,26 @@ async function auditGroup(groupId, groupLabel, models) {
   console.log(`Transaction Savings vs Actual Savings: K${txSavingsTotal} vs K${actualSavingsTotal} (${txSavingsTotal === actualSavingsTotal ? '✅ Match' : '❌ Mismatch'})`);
   console.log(`Transaction Loan Payments vs Actual Payments: K${txLoanPaymentsTotal} vs K${totalPaidOnLoans} (${Math.abs(txLoanPaymentsTotal - totalPaidOnLoans) < 0.01 ? '✅ Match' : '❌ Mismatch'})`);
 
-  return { groupId: String(groupId), groupLabel, recordedBalance, calculatedBalance, difference, clean };
+  // The credit ledger must equal the two credit transaction types combined.
+  let creditClean = true;
+  if (MemberCredit) {
+    const creditRows = await MemberCredit.find({ groupId, archived: { $ne: true } });
+    const ledgerTotal = creditRows.reduce((sum, r) => sum + r.amount, 0);
+    const txCreditTotal = ((totalsByType.member_credit || { total: 0 }).total) + ((totalsByType.credit_applied || { total: 0 }).total);
+    creditClean = Math.abs(ledgerTotal - txCreditTotal) < 0.01;
+    console.log(`Member credit ledger vs credit transactions: K${ledgerTotal.toFixed(2)} vs K${txCreditTotal.toFixed(2)} (${creditClean ? '✅ Match' : '❌ Mismatch'})`);
+  }
+
+  return { groupId: String(groupId), groupLabel, recordedBalance, calculatedBalance, difference, clean: clean && creditClean };
 }
 
 async function main() {
   const args = parseArgs(process.argv.slice(2));
+
+  // Read-only: stop Mongoose creating collections or indexes for the models loaded
+  // below (a newer model, such as MemberCredit, may not exist in the database yet).
+  mongoose.set('autoIndex', false);
+  mongoose.set('autoCreate', false);
 
   try {
     await mongoose.connect(process.env.MONGODB_URI);
@@ -189,7 +211,8 @@ async function main() {
     const Transaction = require('../models/Transaction');
     const Savings = require('../models/Savings');
     const Loan = require('../models/Loans');
-    const models = { Transaction, BankBalance, Savings, Loan };
+    const MemberCredit = require('../models/MemberCredit');
+    const models = { Transaction, BankBalance, Savings, Loan, MemberCredit };
 
     // Orphaned BankBalance documents — report only, never delete.
     const orphans = await findOrphanedBankBalances(Group, BankBalance);
@@ -253,4 +276,8 @@ async function main() {
   }
 }
 
-main();
+if (require.main === module) {
+  main();
+}
+
+module.exports = { balanceEffect, auditGroup };

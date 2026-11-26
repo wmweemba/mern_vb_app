@@ -6,8 +6,12 @@ const savingSchema = new mongoose.Schema({
     month: { type: Number, required: true },
     amount: { type: Number, required: true },
     date: { type: Date, default: Date.now },
+    // When the money actually arrived (Africa/Lusaka wall time, stored as UTC). Optional;
+    // readers fall back to `date`. Never used for cycle/month assignment.
+    receivedAt: { type: Date },
     fine: { type: Number, default: 0 },
     interestEarned: { type: Number, default: 0 },
+    notes: { type: String, trim: true, maxlength: 1000 },
     cycleNumber: { type: Number },
     cycleEndDate: { type: Date },
     archived: { type: Boolean, default: false },
