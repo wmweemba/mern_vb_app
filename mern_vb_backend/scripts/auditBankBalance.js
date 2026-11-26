@@ -162,7 +162,8 @@ async function auditGroup(groupId, groupLabel, models) {
   // Cross-verification against actual Savings/Loan records for this group.
   console.log('\n🔍 CROSS-VERIFICATION WITH ACTUAL DATA:\n');
 
-  const allSavings = await Savings.find({ groupId, archived: { $ne: true } });
+  // Reversed savings stay as records but their Transactions net to zero, so leave them out.
+  const allSavings = await Savings.find({ groupId, archived: { $ne: true }, cancelled: { $ne: true } });
   const actualSavingsTotal = allSavings.reduce((sum, s) => sum + s.amount, 0);
   console.log(`💰 Actual Savings Records Total: K${actualSavingsTotal}`);
 
