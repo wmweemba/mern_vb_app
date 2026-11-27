@@ -197,3 +197,18 @@ describe('createLoan interest rate', () => {
     expect(loan.installments.map(i => [i.principal, i.interest])).toEqual([[500, 150], [500, 75]]);
   });
 });
+
+describe('deleteLoan on a closed cycle', () => {
+  test.each([['scheduled', false], ['revolving', true]])('%s: refused, with loan, bank and transactions unchanged', async (_, revolving) => {
+    await seed(revolving);
+    await create().expect(201);
+    await Loan().updateOne({}, { archived: true });
+    const snapshot = async () => ({
+      bank: await bank(), tx: JSON.stringify(await Tx().find().lean()), loans: JSON.stringify(await Loan().find().lean()),
+    });
+    const before = await snapshot();
+    const res = await request(app).delete(`/api/loans/${(await Loan().findOne())._id}`);
+    expect([res.statusCode, res.body.error]).toEqual([400, 'Cannot delete a loan from a closed cycle']);
+    expect(await snapshot()).toEqual(before);
+  });
+});

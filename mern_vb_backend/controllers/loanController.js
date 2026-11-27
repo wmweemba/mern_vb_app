@@ -587,6 +587,11 @@ exports.deleteLoan = async (req, res) => {
       if (!loan) {
         throw Object.assign(new Error('Loan not found'), { status: 404 });
       }
+      // A closed cycle's records are frozen, and its bank balance was reset: restoring
+      // the disbursement would add money to the current cycle.
+      if (loan.archived) {
+        throw Object.assign(new Error('Cannot delete a loan from a closed cycle'), { status: 400 });
+      }
 
       // Revolving loans have no installments[] to check — a top-up, payment, accrual
       // or capitalisation all show up as entries beyond the single opening
