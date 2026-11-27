@@ -4,6 +4,7 @@ import { API_BASE_URL } from '../../lib/utils';
 import MemberSelect from '../../components/ui/MemberSelect';
 import { useAuth } from '../../store/auth';
 import { canUseCredit, keptSplitText } from '../../lib/memberCredit';
+import { BACKDATE_ROLES, buildLoanPayload } from '../../lib/loanPayload';
 
 const inputCls = 'h-12 w-full border border-border-default rounded-md px-3.5 text-sm text-text-primary bg-surface-card focus:border-brand-primary focus:outline-none transition-colors placeholder:text-text-muted';
 const labelCls = 'block text-xs font-medium uppercase tracking-widest text-text-secondary mb-1';
@@ -12,7 +13,7 @@ const AddLoanForm = ({ onSuccess, formId = 'add-loan-form' }) => {
   const [form, setForm] = useState({
     username: '',
     amount: '',
-    interest: '',
+    interestRate: '',
     startDate: '',
     duration: '',
     notes: '',
@@ -44,12 +45,9 @@ const AddLoanForm = ({ onSuccess, formId = 'add-loan-form' }) => {
     setLoading(true);
     setError('');
     try {
-      const payload = isRevolving
-        ? { username: form.username, amount: form.amount, startDate: form.startDate, notes: form.notes }
-        : { ...form };
-      if (!isRevolving && Number(kept) > 0) payload.retainedAmount = Number(kept);
+      const payload = buildLoanPayload({ form, kept, isRevolving, role: user?.role });
       await axios.post(`${API_BASE_URL}/loans`, payload);
-      setForm({ username: '', amount: '', interest: '', startDate: '', duration: '', notes: '' });
+      setForm({ username: '', amount: '', interestRate: '', startDate: '', duration: '', notes: '' });
       setKept('');
       if (onSuccess) onSuccess();
     } catch (err) {
@@ -83,14 +81,19 @@ const AddLoanForm = ({ onSuccess, formId = 'add-loan-form' }) => {
       )}
       {!isRevolving && (
         <div>
-          <label className={labelCls}>Interest Rate (%)</label>
-          <input name="interest" value={form.interest} onChange={handleChange} type="number" min="0" step="0.01" placeholder="e.g. 10" className={inputCls} required />
+          <label htmlFor="loan-rate" className={labelCls}>Interest Rate (%)</label>
+          <input id="loan-rate" name="interestRate" value={form.interestRate} onChange={handleChange} type="number" min="0" step="0.01"
+            placeholder={settings?.interestRate !== undefined ? `Group rate: ${settings.interestRate}` : 'Group rate'} className={inputCls} />
+          <p className="text-xs text-text-secondary mt-1">Leave blank to use the group rate.</p>
         </div>
       )}
-      <div>
-        <label className={labelCls}>Start Date</label>
-        <input name="startDate" value={form.startDate} onChange={handleChange} type="date" className={inputCls} required />
-      </div>
+      {BACKDATE_ROLES.includes(user?.role) && (
+        <div>
+          <label htmlFor="loan-start" className={labelCls}>Start Date</label>
+          <input id="loan-start" name="startDate" value={form.startDate} onChange={handleChange} type="date" className={inputCls} />
+          <p className="text-xs text-text-secondary mt-1">Leave blank for today.</p>
+        </div>
+      )}
       {!isRevolving && (
         <div>
           <label className={labelCls}>Duration (months)</label>

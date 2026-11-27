@@ -187,3 +187,13 @@ describe('updateLoan', () => {
     expect(await bank()).toBe(9000);
   });
 });
+
+describe('createLoan interest rate', () => {
+  test('a loan created with interestRate 15 has 15% in its schedule', async () => {
+    await seed(); // the group rate is 10
+    await create({ amount: 1000, duration: 2, interestRate: 15 }).expect(201);
+    const loan = await Loan().findOne();
+    expect(loan.interestRate).toBe(15);
+    expect(loan.installments.map(i => [i.principal, i.interest])).toEqual([[500, 150], [500, 75]]);
+  });
+});
