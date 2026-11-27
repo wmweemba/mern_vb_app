@@ -175,8 +175,8 @@ New model `PenaltyReview { groupId, cycleNumber, meetingDate, status: draft|appl
 ## 6. Order of work
 
 1. Done 2026-11-21: D1, D2, roles, and November arrival times (bank statements to 14 Nov plus William's notes on Katongo, Edna and Patricia Mwale).
-2. Phase A + B (Sonnet, Opus review).
-3. Phase D (Sonnet, Opus review). This is the most important one for the accountants, so it goes before C.
+2. Done (3.23.0): Phase A + B.
+3. Done 2026-11-27 (3.24.0, merged to local main): Phase D, with loans kept in the bank (O3). This is the most important one for the accountants, so it went before C.
 4. Phase C (Sonnet, Opus review).
 5. Phase E (Sonnet).
 6. Phase F: fixture, seed, logins, demo redeploy, comparison clean (Opus checks).

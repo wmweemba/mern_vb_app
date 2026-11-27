@@ -23,7 +23,8 @@ Moved verbatim from CLAUDE.md on 2026-10-21; loads only when Claude works with m
 | BankBalance | BankBalance.js | Group bank balance (single document) |
 | Transaction | Transaction.js | Full audit trail of all money movement |
 | Fine | Fine.js | Fines/penalties with paid/unpaid status |
-| Threshold | Threshold.js | Loan eligibility thresholds |
+| Threshold | Threshold.js | Saved forced-borrowing threshold snapshot, one per group and cycle (3.24.0); `/api/threshold` |
+| MemberCredit | MemberCredit.js | Append-only member credit ledger; purpose `retained_loan` holds loan money kept in the bank (3.24.0) |
 | ContributionType | ContributionType.js | Treasurer-configured catalog of contribution kinds (e.g. "Admin Fee", "Social Fund"); per-group; soft-deleted only |
 | Contribution | Contribution.js | One row per recorded contribution; denormalized `typeName` snapshot; resolved `affectsMainBalance` + `overrodeDefault` stored at record time |
 | GroupFund | GroupFund.js | **Named pot** alongside the main lending pool — `social_fund`, `app_subscription`, or any treasurer-added key. Source of truth for pot balances |
@@ -82,6 +83,11 @@ if (interestMethod === 'flat') {
 - Overpayments roll to next installment automatically
 - All payment operations MUST use MongoDB sessions (atomic transactions)
 - Failed operations must automatically rollback — this was a hard bug pre-v2.0.4
+
+### Loans kept in the bank (3.24.0, design in `docs/plan_kamesha_demo.md` 2.7)
+- Disbursement writes the full `loan` transaction, `member_credit` +kept, and a MemberCredit `deposit` row with purpose `retained_loan` and sourceId = the loan. The bank moves by the cash part only. Build loans through `utils/scheduledLoan.js` so this stays in one place.
+- Kept money pays only its own loan, earliest instalments first, and only when the officer records a repayment (`retainedAmount`, written as `credit_applied` −kept). It is never used for fines and never counted in general credit (`memberCredit.getBalance` excludes it).
+- A kept deposit cannot be reversed; it can be refunded. A loan with kept money still held cannot have its amount edited, and cannot be deleted once kept money has been used.
 
 ### Data Integrity Non-Negotiables
 - Never update bank balance without logging a Transaction record simultaneously

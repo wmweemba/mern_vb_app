@@ -5,6 +5,23 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [3.24.0] - 2026-11-27
+
+Kamesha Phase D (brief: `docs/plan_kamesha_phase_d.md`; design: `docs/plan_kamesha_demo.md` section 2.7).
+
+### Added
+- **Loans kept in the bank.** A loan can be recorded with part or all of it kept in the bank (`retainedAmount`). The full loan is booked, the kept part is held as ring-fenced member credit (purpose `retained_loan`, tied to that loan), and the bank moves by the cash part only. Kept money pays that loan's instalments only when the member pays, applied to the earliest instalments first, and is never used for fines. It shows on loan lists, the member drawer, the Dashboard and the member credit report. Kept money can be refunded but a kept deposit cannot be reversed. Reversing a payment returns kept money to the same loan. Deleting a loan reverses its kept deposit and restores only the cash part, and is refused once kept money has been used. A loan's amount cannot be edited while kept money remains. Cycle end names kept money separately.
+- **Forced-borrowing threshold.** New `/api/threshold` endpoints (inputs, preview, save draft, issue) and a Thresholds page for groups with `forcedBorrowing = 'threshold'`. The officer types the pot; the app solves the threshold exactly, rounds up to the group's step and shows each member's forced loan, interest and over-lend. Members can be excluded. Excel and PDF export. Issuing creates 1-month forced loans (`forced`, `thresholdId`) in one transaction, refuses a second issue, rechecks that nothing changed since the preview, and checks the cash part against the bank balance. Forced loans can be kept in the bank.
+- The repayment modal asks which loan when a member has two or more open loans.
+
+### Changed
+- `models/Threshold.js` rewritten as a saved snapshot (one per group and cycle). The old threshold routes in `routes/savings.js` are removed.
+- Treasurers no longer see Add Loan or Delete Loan, which the server already refused them. Server roles are unchanged.
+
+### Fixed
+- **Add Loan** sent the interest rate and start date under names the server ignored, so a typed rate was dropped. A blank rate now uses the group rate. The start date shows only to admins and treasurers, the roles allowed to backdate.
+- Deleting a loan from a closed cycle is refused (400) before any money moves.
+
 ## [3.23.0] - 2026-11-26
 
 Groundwork for Kamesha Village Bankers (plans: `docs/plan_kamesha_demo.md`, `docs/plan_payment_write_safety.md`, `docs/plan_member_credit.md`).
