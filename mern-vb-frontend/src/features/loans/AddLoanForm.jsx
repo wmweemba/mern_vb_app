@@ -2,6 +2,8 @@ import { useState, useEffect } from 'react';
 import axios from 'axios';
 import { API_BASE_URL } from '../../lib/utils';
 import MemberSelect from '../../components/ui/MemberSelect';
+import { useAuth } from '../../store/auth';
+import { canUseCredit, keptSplitText } from '../../lib/memberCredit';
 
 const inputCls = 'h-12 w-full border border-border-default rounded-md px-3.5 text-sm text-text-primary bg-surface-card focus:border-brand-primary focus:outline-none transition-colors placeholder:text-text-muted';
 const labelCls = 'block text-xs font-medium uppercase tracking-widest text-text-secondary mb-1';
@@ -15,6 +17,8 @@ const AddLoanForm = ({ onSuccess, formId = 'add-loan-form' }) => {
     duration: '',
     notes: '',
   });
+  const [kept, setKept] = useState('');
+  const { user } = useAuth() || {};
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   const [settings, setSettings] = useState(null);
@@ -43,11 +47,13 @@ const AddLoanForm = ({ onSuccess, formId = 'add-loan-form' }) => {
       const payload = isRevolving
         ? { username: form.username, amount: form.amount, startDate: form.startDate, notes: form.notes }
         : { ...form };
+      if (!isRevolving && Number(kept) > 0) payload.retainedAmount = Number(kept);
       await axios.post(`${API_BASE_URL}/loans`, payload);
       setForm({ username: '', amount: '', interest: '', startDate: '', duration: '', notes: '' });
+      setKept('');
       if (onSuccess) onSuccess();
     } catch (err) {
-      setError(err.response?.data?.message || 'Failed to add loan');
+      setError(err.response?.data?.error || err.response?.data?.message || 'Failed to add loan');
     } finally {
       setLoading(false);
     }
@@ -67,6 +73,14 @@ const AddLoanForm = ({ onSuccess, formId = 'add-loan-form' }) => {
         <label className={labelCls}>Amount (ZMW)</label>
         <input name="amount" value={form.amount} onChange={handleChange} type="number" min="0" placeholder="0.00" className={inputCls} required />
       </div>
+      {!isRevolving && canUseCredit(user?.role) && (
+        <div>
+          <label htmlFor="loan-kept" className={labelCls}>Keep in bank (ZMW)</label>
+          <input id="loan-kept" type="number" min="0" step="0.01" max={form.amount || undefined} value={kept}
+            onChange={(e) => setKept(e.target.value)} placeholder="0.00" className={inputCls} />
+          {Number(kept) > 0 && <p className="text-xs text-text-secondary mt-1">{keptSplitText(form.amount, kept)}</p>}
+        </div>
+      )}
       {!isRevolving && (
         <div>
           <label className={labelCls}>Interest Rate (%)</label>

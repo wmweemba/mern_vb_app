@@ -6,7 +6,7 @@ import MemberSelect from './MemberSelect';
 import Select from './Select';
 import ReceivedAtField from './ReceivedAtField';
 import CreditUseField from '../credit/CreditUseField';
-import { creditPayload, formatK } from '../../lib/memberCredit';
+import { creditPayload, formatK, defaultKeptUse, keptPaymentText } from '../../lib/memberCredit';
 import {
   nowLusakaInput, receivedAtPayload, receivedAtIncomplete, RECEIVED_AT_INCOMPLETE_MESSAGE,
 } from '../../lib/receivedAt';
@@ -21,7 +21,11 @@ const ManagePaymentModal = ({ open, onClose, initialType = 'repayment' }) => {
   const [loading, setLoading] = useState(false);
   const [success, setSuccess] = useState('');
   const [error, setError] = useState('');
-  const [activeLoan, setActiveLoan] = useState(null);
+  // The member's open loans, newest first. The newest is the default, as on the server.
+  const [openLoans, setOpenLoans] = useState([]);
+  const [chosenLoanId, setChosenLoanId] = useState('');
+  const activeLoan = openLoans.find(l => l._id === chosenLoanId) || openLoans[0] || null;
+  const [keptUse, setKeptUse] = useState('');
   const [toInterest, setToInterest] = useState('');
   const [chargeInterestShortfall, setChargeInterestShortfall] = useState(false);
   const [receivedAt, setReceivedAt] = useState(() => nowLusakaInput());
@@ -30,7 +34,15 @@ const ManagePaymentModal = ({ open, onClose, initialType = 'repayment' }) => {
   const [excess, setExcess] = useState(null);
 
   // A confirmation belongs to the exact payment it was raised for.
-  useEffect(() => { setExcess(null); }, [open, type, username, amount, toInterest, creditUse]);
+  useEffect(() => { setExcess(null); }, [open, type, username, amount, toInterest, creditUse, keptUse, chosenLoanId]);
+
+  const keptBalance = type === 'repayment' ? activeLoan?.retainedBalance || 0 : 0;
+  useEffect(() => {
+    setKeptUse(keptBalance > 0 ? String(defaultKeptUse(activeLoan) || '') : '');
+    setToInterest('');
+    setChargeInterestShortfall(false);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activeLoan?._id, keptBalance]);
 
   // The arrival time resets only when the modal opens (and after a successful save),
   // never while the officer is typing or switching tabs.
@@ -58,19 +70,23 @@ const ManagePaymentModal = ({ open, onClose, initialType = 'repayment' }) => {
   // (docs/plan_configurable_group_rules.md Phase 2) — scheduled loans don't, so this
   // only matters once we know which kind of loan the member's active loan is.
   useEffect(() => {
-    setActiveLoan(null);
+    setOpenLoans([]);
+    setChosenLoanId('');
     setToInterest('');
     setChargeInterestShortfall(false);
+    let cancelled = false;
     if (open && type === 'repayment' && username) {
       axios.get(`${API_BASE_URL}/loans/user/by-username`, { params: { username } })
         .then(res => {
           const loans = Array.isArray(res.data) ? res.data : [];
-          const openLoans = loans.filter(l => !l.fullyPaid)
-            .sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt));
-          setActiveLoan(openLoans[0] || null);
+          if (!cancelled) {
+            setOpenLoans(loans.filter(l => !l.fullyPaid)
+              .sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt)));
+          }
         })
-        .catch(() => setActiveLoan(null));
+        .catch(() => { if (!cancelled) setOpenLoans([]); });
     }
+    return () => { cancelled = true; };
   }, [open, type, username]);
 
   const isRevolving = activeLoan?.accrualMode === 'revolving';
@@ -130,6 +146,9 @@ const ManagePaymentModal = ({ open, onClose, initialType = 'repayment' }) => {
         const payload = { username, amount: Number(amount), note };
         if (type === 'repayment') Object.assign(payload, receivedAtPayload(receivedAt), creditPayload(creditUse));
         if (type === 'repayment' && keepExcessAsCredit) payload.keepExcessAsCredit = true;
+        // With more than one open loan (or kept money in play) name the loan being paid.
+        if (type === 'repayment' && activeLoan && (openLoans.length > 1 || Number(keptUse) > 0)) payload.loanId = activeLoan._id;
+        if (type === 'repayment' && keptBalance > 0 && Number(keptUse) > 0) payload.retainedAmount = Number(keptUse);
         if (type === 'repayment' && isRevolving && toInterest !== '') {
           const interestPart = Number(toInterest);
           payload.allocation = { toInterest: interestPart, toPrincipal: Number(amount) - interestPart };
@@ -156,8 +175,9 @@ const ManagePaymentModal = ({ open, onClose, initialType = 'repayment' }) => {
           setSuccess(type === 'repayment' ? 'Loan payment recorded!' : 'Payout recorded!');
         }
 
-        if (type === 'repayment' && (response.data.excessKeptAsCredit || response.data.creditUsed)) {
+        if (type === 'repayment' && (response.data.excessKeptAsCredit || response.data.creditUsed || response.data.retainedUsed)) {
           const extra = [
+            response.data.retainedUsed ? `${formatK(response.data.retainedUsed)} from kept money` : '',
             response.data.creditUsed ? `${formatK(response.data.creditUsed)} from credit` : '',
             response.data.excessKeptAsCredit ? `${formatK(response.data.excessKeptAsCredit)} kept as credit` : '',
           ].filter(Boolean).join(', ');
@@ -172,7 +192,9 @@ const ManagePaymentModal = ({ open, onClose, initialType = 'repayment' }) => {
         setNote('');
         setToInterest('');
         setChargeInterestShortfall(false);
-        setActiveLoan(null);
+        setOpenLoans([]);
+        setChosenLoanId('');
+        setKeptUse('');
         setReceivedAt(nowLusakaInput());
       }
     } catch (err) {
@@ -337,6 +359,31 @@ const ManagePaymentModal = ({ open, onClose, initialType = 'repayment' }) => {
                       </span>
                     </label>
                   )}
+                </div>
+              )}
+              {type === 'repayment' && openLoans.length > 1 && (
+                <div>
+                  <label htmlFor="repayment-loan" className="block text-xs font-medium uppercase tracking-wider text-text-secondary mb-1.5">Loan</label>
+                  <Select id="repayment-loan" value={activeLoan?._id || ''} onChange={e => setChosenLoanId(e.target.value)}>
+                    {openLoans.map(l => (
+                      <option key={l._id} value={l._id}>
+                        {formatK(l.amount)} · {new Date(l.createdAt).toLocaleDateString('en-GB')}{l.forced ? ' · Forced' : ''}{l.retainedBalance > 0 ? ` · ${formatK(l.retainedBalance)} kept` : ''}
+                      </option>
+                    ))}
+                  </Select>
+                </div>
+              )}
+              {keptBalance > 0 && (
+                <div className="border border-border-default rounded-md p-3">
+                  <p className="text-sm font-semibold text-text-primary">Kept in bank {formatK(keptBalance)}</p>
+                  <label htmlFor="repayment-kept" className="block text-xs font-medium uppercase tracking-wider text-text-secondary mt-2 mb-1.5">From kept money (ZMW)</label>
+                  <input id="repayment-kept" type="number" min="0" step="0.01" max={keptBalance} value={keptUse}
+                    onChange={e => setKeptUse(e.target.value)} placeholder="0.00"
+                    className="w-full border border-border-default rounded-md px-3.5 py-2.5 text-sm text-text-primary bg-surface-card focus:outline-none focus:ring-1 focus:ring-brand-primary" />
+                  {Number(keptUse) > 0 && (
+                    <p className="text-xs text-text-secondary mt-1">{keptPaymentText(amount, keptUse, creditUse)}</p>
+                  )}
+                  <p className="text-xs text-text-secondary mt-1">The amount above is the whole payment, including the kept money.</p>
                 </div>
               )}
               {type === 'repayment' && (

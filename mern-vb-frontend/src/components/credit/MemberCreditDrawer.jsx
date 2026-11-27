@@ -3,7 +3,7 @@ import axios from 'axios';
 import { API_BASE_URL } from '../../lib/utils';
 import SlideoverDrawer from '../ui/SlideoverDrawer';
 import { useAuth } from '../../store/auth';
-import { canUseCredit, reversibleRowIds, CREDIT_KIND_LABELS, formatK } from '../../lib/memberCredit';
+import { canUseCredit, reversibleRowIds, creditRowLabel, formatK } from '../../lib/memberCredit';
 
 // A member's credit balance and history. `own` shows the signed-in member's credit.
 export default function MemberCreditDrawer({ open, onClose, userId, own = false, name, onChanged }) {
@@ -51,12 +51,22 @@ export default function MemberCreditDrawer({ open, onClose, userId, own = false,
         <>
           <p className="text-xs font-medium uppercase tracking-widest text-text-secondary">Balance</p>
           <p className="text-2xl font-bold text-text-primary mb-4">{formatK(data.balance)}</p>
+          {data.retained?.length > 0 && (
+            <div className="mb-4">
+              <p className="text-xs font-medium uppercase tracking-widest text-text-secondary">Loan money kept in bank</p>
+              {data.retained.map(r => (
+                <p key={r.loanId} className="text-sm text-text-primary mt-1">
+                  <span className="font-bold">{formatK(r.balance)}</span> kept for loan of {formatK(r.loanAmount)}
+                </p>
+              ))}
+            </div>
+          )}
           {data.history.length === 0 && <p className="text-sm text-text-secondary">No credit history.</p>}
           <ul className="divide-y divide-border-default">
             {data.history.map(row => (
               <li key={row._id} className="py-3">
                 <div className="flex justify-between gap-3">
-                  <span className="text-sm font-medium text-text-primary">{CREDIT_KIND_LABELS[row.kind] || row.kind}</span>
+                  <span className="text-sm font-medium text-text-primary">{creditRowLabel(row)}</span>
                   <span className={`text-sm font-semibold ${row.amount < 0 ? 'text-status-overdue-text' : 'text-amount-positive'}`}>
                     {row.amount < 0 ? '−' : '+'}{formatK(Math.abs(row.amount))}
                   </span>

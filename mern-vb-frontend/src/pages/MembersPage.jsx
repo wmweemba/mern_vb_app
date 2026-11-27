@@ -112,6 +112,7 @@ function MemberRow({ member, canSeeStatus, canEdit, onEdit, onSendInvite, credit
           className="text-xs font-medium text-text-secondary border border-border-default rounded-full px-3 py-1 hover:bg-surface-page transition-colors flex-shrink-0"
         >
           Credit {formatK(credit.balance)}
+          {credit.retained?.length > 0 && ` · Kept for loan ${formatK(credit.retained.reduce((s, r) => s + r.balance, 0))}`}
         </button>
       )}
       <RoleBadge role={member.role} />

@@ -161,3 +161,54 @@ export function exportTableReport({ title, groupName, subtitle, sheets, format, 
   });
   doc.save(reportFilename(report, groupName, 'pdf'));
 }
+
+// Forced-borrowing sheet: the member table followed by the footer lines
+// ({ label, amount }). columns/rows/footer come from lib/threshold.js.
+export function exportThreshold({ groupName, subtitle, columns, rows, footer, format }) {
+  const title = 'Loan Summary: Forced Loans';
+  if (format === 'excel') {
+    const aoa = [
+      columns.map(c => c.label),
+      ...rows.map(r => columns.map(c => r[c.key] ?? '')),
+      [],
+      ...footer.map(f => ['', f.label, f.amount]),
+    ];
+    const wb = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(aoa), 'Loan Summary');
+    XLSX.writeFile(wb, reportFilename('forced-loans', groupName, 'xlsx'));
+    return;
+  }
+  const doc = new jsPDF({ orientation: 'landscape' });
+  doc.setFontSize(14);
+  doc.text(groupName || '', 14, 15);
+  doc.setFontSize(12);
+  doc.text(title, 14, 22);
+  doc.setFontSize(9);
+  doc.text([subtitle, `Generated ${formatReportDate(new Date())}`].filter(Boolean).join('  |  '), 14, 28);
+  const cell = (c, v) => (c.money && v !== '' && v !== undefined ? formatMoney(v) : (v ?? ''));
+  autoTable(doc, {
+    head: [columns.map(c => c.label)],
+    body: rows.map(r => columns.map(c => cell(c, r[c.key]))),
+    startY: 33,
+    rowPageBreak: 'avoid',
+    styles: { fontSize: 8 },
+    headStyles: { fillColor: [76, 175, 80] },
+    columnStyles: Object.fromEntries(columns.map((c, i) => [i, c.money ? { halign: 'right' } : {}])),
+    didParseCell: (data) => {
+      if (data.section === 'body' && data.row.index === rows.length - 1) {
+        data.cell.styles.fontStyle = 'bold';
+        data.cell.styles.fillColor = [220, 235, 220];
+      }
+    },
+  });
+  autoTable(doc, {
+    body: footer.map(f => [f.label, formatMoney(f.amount)]),
+    startY: doc.lastAutoTable.finalY + 6,
+    theme: 'grid',
+    rowPageBreak: 'avoid',
+    styles: { fontSize: 8 },
+    columnStyles: { 0: { cellWidth: 70 }, 1: { cellWidth: 40, halign: 'right' } },
+    tableWidth: 110,
+  });
+  doc.save(reportFilename('forced-loans', groupName, 'pdf'));
+}

@@ -38,7 +38,7 @@ export default function OperationsPage() {
   const [showNewCycle, setShowNewCycle] = useState(false);
   const [showContribution, setShowContribution] = useState(false);
   const [showExpense, setShowExpense] = useState(false);
-  const [creditMode, setCreditMode] = useState(null); // 'deposit' | 'refund'
+  const [creditMode, setCreditMode] = useState(null); // 'deposit' | 'refund' | 'refund_kept'
 
   const openPayment = (type) => {
     setPaymentType(type);
@@ -76,6 +76,13 @@ export default function OperationsPage() {
           description: 'Pay a member back money held as their credit',
           roles: CREDIT_ROLES,
           action: () => setCreditMode('refund'),
+        },
+        {
+          icon: Landmark,
+          title: 'Pay Out Kept Money',
+          description: 'Pay a member loan money they left in the bank',
+          roles: CREDIT_ROLES,
+          action: () => setCreditMode('refund_kept'),
         },
       ],
     },

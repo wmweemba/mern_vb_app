@@ -79,6 +79,7 @@ export const REPORTS = {
       { key: 'used', label: 'Used', money: true },
       { key: 'paidOut', label: 'Paid out', money: true },
       { key: 'balance', label: 'Balance', money: true },
+      { key: 'keptInBank', label: 'Loan money kept in bank', money: true, optional: 'hasKeptMoney' },
     ],
     lineColumns: [
       { key: 'date', label: 'Date', nowrap: true },
@@ -96,6 +97,7 @@ export const REPORTS = {
       { label: 'Used', value: money(s.used) },
       { label: 'Paid out', value: money(s.paidOut) },
       { label: 'Balance held', value: money(s.balance) },
+      ...(s.keptInBank !== undefined ? [{ label: 'Loan money kept in bank', value: money(s.keptInBank) }] : []),
     ],
   },
   transactions: {
