@@ -12,6 +12,7 @@ const GroupMember = require('../models/GroupMember');
 const GroupSettings = require('../models/GroupSettings');
 const Cycle = require('../models/Cycle');
 const MemberCredit = require('../models/MemberCredit');
+const { RETAINED, listRetainedWithLoans } = require('../utils/memberCredit');
 const { openCycle } = require('../utils/cycleHelpers');
 
 // Begin new cycle - Reset all balances and generate backup reports
@@ -92,16 +93,27 @@ exports.beginNewCycle = async (req, res) => {
 };
 
 async function assertNoCreditOutstanding(groupId, session) {
-  const rows = await MemberCredit.find({ groupId, archived: { $ne: true } }).session(session);
+  const rows = await MemberCredit.find({ groupId, purpose: { $ne: RETAINED }, archived: { $ne: true } }).session(session);
   const totals = new Map();
   for (const r of rows) totals.set(String(r.userId), (totals.get(String(r.userId)) || 0) + r.amount);
-  const holders = [...totals].filter(([, v]) => v > 0.005);
-  if (!holders.length) return;
-  const members = await GroupMember.find({ _id: { $in: holders.map(([id]) => id) }, groupId }).select('name').session(session);
+  const general = new Map([...totals].filter(([, v]) => v > 0.005));
+  const kept = await listRetainedWithLoans({ groupId }, {}, session);
+  const ids = [...new Set([...general.keys(), ...kept.map(k => k.userId)])];
+  if (!ids.length) return;
+  const members = await GroupMember.find({ _id: { $in: ids }, groupId }).select('name').session(session);
   const names = new Map(members.map(m => [String(m._id), m.name]));
-  const list = holders.map(([userId, v]) => ({ userId, name: names.get(userId) || 'Unknown member', balance: +v.toFixed(2) }))
-    .sort((a, b) => a.name.localeCompare(b.name));
-  const error = new Error(`Pay out member credit before starting a new cycle: ${list.map(m => `${m.name} K${m.balance}`).join(', ')}`);
+  const list = ids.map(userId => ({
+    userId,
+    name: names.get(userId) || 'Unknown member',
+    balance: +(general.get(userId) || 0).toFixed(2),
+    retained: kept.filter(k => k.userId === userId).map(({ loanId, loanAmount, balance }) => ({ loanId, loanAmount, balance })),
+  })).sort((a, b) => a.name.localeCompare(b.name));
+  const money = (v) => `K${Number(v || 0).toLocaleString('en-US')}`;
+  const parts = list.flatMap(m => [
+    ...(m.balance > 0 ? [`${m.name} K${m.balance}`] : []),
+    ...m.retained.map(r => `${m.name} ${money(r.balance)} kept for loan of ${money(r.loanAmount)}`),
+  ]);
+  const error = new Error(`Pay out member credit before starting a new cycle: ${parts.join(', ')}`);
   error.status = 409;
   error.creditHolders = list;
   throw error;
@@ -260,6 +272,8 @@ async function getCurrentCycleNumber(groupId, session) {
     return 1;
   }
 }
+
+exports.getCurrentCycleNumber = getCurrentCycleNumber;
 
 // Log cycle reset transaction
 async function logCycleResetTransaction(userId, cycleNumber, groupId, session) {

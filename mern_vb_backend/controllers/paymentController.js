@@ -9,7 +9,8 @@ const mongoose = require('mongoose');
 const { parseReceivedAt } = require('../utils/receivedAt');
 const { lockMember } = require('../utils/memberGuard');
 const {
-  EPS, round2, assertCreditRole, parseCreditAmount, assertNoUnpaidFines, spendCredit, addCreditRow, restoreApplied,
+  EPS, round2, assertCreditRole, parseCreditAmount, parseRetainedAmount, assertNoUnpaidFines,
+  getRetainedBalance, spendCredit, addCreditRow, restoreApplied,
 } = require('../utils/memberCredit');
 
 exports.repayment = async (req, res) => {
@@ -37,8 +38,18 @@ exports.repayment = async (req, res) => {
       assertCreditRole(req);
       if (creditAmount > paymentAmount + EPS) throw fail(400, 'Credit used cannot be more than the payment');
     }
+    // `retainedAmount` of it comes from the money kept in the bank for this loan. A
+    // separate input, so it can never draw on general credit, and the reverse.
+    const retainedAmount = parseRetainedAmount(req.body.retainedAmount);
+    if (retainedAmount > 0) {
+      assertCreditRole(req);
+      if (round2(creditAmount + retainedAmount) > paymentAmount + EPS) {
+        throw fail(400, 'Credit and kept money used cannot be more than the payment');
+      }
+    }
+    const funded = round2(creditAmount + retainedAmount);
     const keepExcessAsCredit = req.body.keepExcessAsCredit === true;
-    const cashAmount = creditAmount > 0 ? round2(paymentAmount - creditAmount) : paymentAmount;
+    const cashAmount = funded > 0 ? round2(paymentAmount - funded) : paymentAmount;
     // The records' arrival time describes the cash; with no cash there is none.
     const recordReceivedAt = cashAmount > 0 ? receivedAt : undefined;
 
@@ -49,6 +60,9 @@ exports.repayment = async (req, res) => {
       if (excess <= EPS) return 0;
       if (creditAmount > 0) {
         throw fail(400, `The payment is K${excess} more than is owed. Use less credit.`);
+      }
+      if (retainedAmount > 0) {
+        throw fail(400, `The payment is K${excess} more than is owed. Use less kept money.`);
       }
       if (!keepExcessAsCredit) {
         throw fail(409, `K${excess} more than is owed on this loan. Confirm to keep it as the member's credit.`, { excess });
@@ -63,7 +77,7 @@ exports.repayment = async (req, res) => {
       const member = await GroupMember.findOne({ name: username, ...req.groupScope, active: true, deletedAt: null }).session(session);
       if (!member) throw fail(404, `Member '${username}' not found`);
       const userId = member._id;
-      if (creditAmount > 0 || keepExcessAsCredit) await lockMember(userId, session);
+      if (funded > 0 || keepExcessAsCredit) await lockMember(userId, session);
 
       let loan;
       if (loanId) {
@@ -78,6 +92,12 @@ exports.repayment = async (req, res) => {
       // Credit pays fines first.
       if (creditAmount > 0) await assertNoUnpaidFines(req.groupScope, userId, session);
 
+      // Kept money is the loan itself, so the fines-first rule does not apply to it.
+      if (retainedAmount > 0) {
+        const kept = await getRetainedBalance(req.groupScope, loan._id, session);
+        if (retainedAmount > kept + EPS) throw fail(400, `Only K${kept} is kept in the bank for this loan`);
+      }
+
       // Money that is more than the loan needs: a separate cash row plus ledger entry.
       const recordExcess = async (excess) => {
         if (!excess) return;
@@ -90,7 +110,8 @@ exports.repayment = async (req, res) => {
           transactionId: tx._id, receivedAt: recordReceivedAt, recordedBy: req.memberId,
         }, session);
       };
-      const spendOnLoan = (value, paymentTx, installmentMonth) => spendCredit({
+      const spendOnLoan = (value, paymentTx, installmentMonth, retainedLoanId) => spendCredit({
+        retainedLoanId,
         groupScope: req.groupScope, groupId: req.groupId, userId, amount: value, kind: 'applied_loan',
         sourceType: 'loan', sourceId: loan._id, installmentMonth, transactionId: paymentTx._id,
         recordedBy: req.memberId, session,
@@ -187,14 +208,20 @@ exports.repayment = async (req, res) => {
       const installmentsToUpdate = strategy.applyPayment(loan, excess ? owed : paymentAmount);
       if (installmentsToUpdate.length === 0) throw fail(400, 'No installments available for payment');
 
-      // Credit is applied to the earliest instalments first, and each instalment
-      // remembers its share so a reversal can give exactly that back.
+      // Kept money, then general credit, is applied to the earliest instalments first,
+      // and each instalment remembers its share so a reversal can give exactly that back.
+      let keptLeft = retainedAmount;
       let creditLeft = creditAmount;
-      const creditShares = installmentsToUpdate.map((update) => {
-        const share = round2(Math.min(creditLeft, update.paymentApplied));
-        creditLeft = round2(creditLeft - share);
-        return share;
-      });
+      const keptShares = [];
+      const creditShares = [];
+      for (const update of installmentsToUpdate) {
+        const kept = round2(Math.min(keptLeft, update.paymentApplied));
+        keptLeft = round2(keptLeft - kept);
+        const credit = round2(Math.max(0, Math.min(creditLeft, update.paymentApplied - kept)));
+        creditLeft = round2(creditLeft - credit);
+        keptShares.push(kept);
+        creditShares.push(credit);
+      }
 
       installmentsToUpdate.forEach((update, i) => {
         const installment = loan.installments[update.index];
@@ -204,7 +231,8 @@ exports.repayment = async (req, res) => {
         installment.payments.push({
           amount: update.paymentApplied,
           ...(recordReceivedAt ? { receivedAt: recordReceivedAt } : {}),
-          ...(creditShares[i] ? { creditAmount: creditShares[i] } : {}),
+          // The part not paid in cash: general credit plus kept money.
+          ...(round2(creditShares[i] + keptShares[i]) ? { creditAmount: round2(creditShares[i] + keptShares[i]) } : {}),
           recordedAt: new Date(),
         });
         if (update.willBePaid) {
@@ -229,9 +257,17 @@ exports.repayment = async (req, res) => {
       }, session);
 
       for (let i = 0; i < installmentsToUpdate.length; i++) {
-        if (creditShares[i]) await spendOnLoan(creditShares[i], tx, loan.installments[installmentsToUpdate[i].index].month);
+        const month = loan.installments[installmentsToUpdate[i].index].month;
+        if (keptShares[i]) await spendOnLoan(keptShares[i], tx, month, loan._id);
+        if (creditShares[i]) await spendOnLoan(creditShares[i], tx, month);
       }
       await logCreditUsed();
+      if (retainedAmount > 0) {
+        await logTransaction({
+          userId, type: 'credit_applied', amount: -retainedAmount, referenceId: loan._id,
+          note: `K${retainedAmount} paid from money kept in the bank.`, groupId: req.groupId,
+        }, session);
+      }
       await recordExcess(excess);
 
       // Auto-fine: interest covered but principal carried forward
@@ -277,6 +313,7 @@ exports.repayment = async (req, res) => {
         loan,
         ...(excess ? { excessKeptAsCredit: excess } : {}),
         ...(creditAmount ? { creditUsed: creditAmount } : {}),
+        ...(retainedAmount ? { retainedUsed: retainedAmount } : {}),
       };
     });
 

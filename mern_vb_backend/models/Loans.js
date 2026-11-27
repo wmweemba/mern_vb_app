@@ -33,6 +33,9 @@ const loanSchema = new mongoose.Schema({
   }],
   createdAt: { type: Date, default: Date.now },
   fullyPaid: { type: Boolean, default: false },
+  // Forced (threshold) loans, issued from POST /api/threshold/issue.
+  forced: { type: Boolean, default: false },
+  thresholdId: { type: mongoose.Schema.Types.ObjectId, ref: 'Threshold' },
   cycleNumber: { type: Number },
   cycleEndDate: { type: Date },
   archived: { type: Boolean, default: false },

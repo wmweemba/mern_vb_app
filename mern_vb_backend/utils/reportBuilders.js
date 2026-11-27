@@ -220,27 +220,38 @@ function creditColumn(kind) {
   return 'used';
 }
 
-function buildMemberCreditReport(rows) {
+// `loanAmounts` (Map loanId -> amount) names the loan on rows of money kept in the bank.
+// Kept money is never part of a member's credit columns: it has its own column.
+function buildMemberCreditReport(rows, loanAmounts = new Map()) {
   const all = rows || [];
+  // The kept-in-bank column and total appear only when there is kept money.
+  const hasKeptMoney = all.some(r => r.purpose === 'retained_loan');
   const byId = new Map(all.map(r => [String(r._id), r]));
   const byMember = new Map();
   const lines = all.map(r => {
     const { memberId, member } = memberOf(r.userId);
     const key = memberId || member;
-    if (!byMember.has(key)) byMember.set(key, { memberId, member, added: 0, used: 0, paidOut: 0, balance: 0 });
+    if (!byMember.has(key)) byMember.set(key, { memberId, member, added: 0, used: 0, paidOut: 0, balance: 0, ...(hasKeptMoney ? { keptInBank: 0 } : {}) });
     const m = byMember.get(key);
     const original = r.kind === 'reversal' ? byId.get(String(r.reversalOf)) : r;
     const column = creditColumn(original ? original.kind : 'applied_loan');
-    // 'added' is positive money in; 'used' and 'paidOut' are shown as positive amounts out.
-    m[column] += column === 'added' ? r.amount : -r.amount;
-    m.balance += r.amount;
+    const isRetained = r.purpose === 'retained_loan';
+    if (isRetained) {
+      m.keptInBank += r.amount;
+    } else {
+      // 'added' is positive money in; 'used' and 'paidOut' are shown as positive amounts out.
+      m[column] += column === 'added' ? r.amount : -r.amount;
+      m.balance += r.amount;
+    }
+    const loanAmount = isRetained ? loanAmounts.get(String(r.sourceId)) : undefined;
+    const retainedLabel = loanAmount === undefined ? 'Kept for loan' : `Kept for loan of K${Number(loanAmount).toLocaleString('en-US')}`;
     return {
       date: toISODate(r.createdAt),
       memberId,
       member,
       kind: r.kind,
       kindLabel: CREDIT_KIND_LABELS[r.kind] || r.kind,
-      purpose: r.purpose === 'future_savings' ? 'Future savings' : 'General',
+      purpose: isRetained ? retainedLabel : r.purpose === 'future_savings' ? 'Future savings' : 'General',
       forMonth: r.forMonth || '',
       amount: round2(r.amount),
       note: r.note || '',
@@ -248,13 +259,14 @@ function buildMemberCreditReport(rows) {
   }).sort(byMemberThenDate('date'));
 
   const memberRows = [...byMember.values()]
-    .map(r => ({ ...r, added: round2(r.added), used: round2(r.used), paidOut: round2(r.paidOut), balance: round2(r.balance) }))
+    .map(r => ({ ...r, added: round2(r.added), used: round2(r.used), paidOut: round2(r.paidOut), balance: round2(r.balance), ...(hasKeptMoney ? { keptInBank: round2(r.keptInBank) } : {}) }))
     .sort((a, b) => a.member.localeCompare(b.member));
   const sum = key => round2(memberRows.reduce((s, r) => s + r[key], 0));
   return {
     rows: memberRows,
     lines,
-    summary: { memberCount: memberRows.length, added: sum('added'), used: sum('used'), paidOut: sum('paidOut'), balance: sum('balance') },
+    hasKeptMoney,
+    summary: { memberCount: memberRows.length, added: sum('added'), used: sum('used'), paidOut: sum('paidOut'), balance: sum('balance'), ...(hasKeptMoney ? { keptInBank: sum('keptInBank') } : {}) },
   };
 }
 

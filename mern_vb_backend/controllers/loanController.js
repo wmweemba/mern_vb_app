@@ -57,9 +57,11 @@ exports.reverseInstallmentPayment = async (req, res) => {
 
       // Credit that paid for part of this instalment goes back to the member; the bank
       // only gives back the cash part.
+      const match = { sourceType: 'loan', sourceId: loan._id, installmentMonth: installment.month };
+      const retainedRestored = roundMoney((await findUnreversedApplied(req.groupScope, match, session))
+        .filter(r => r.purpose === RETAINED).reduce((s, r) => s - r.amount, 0));
       const creditRestored = await restoreApplied({
-        groupScope: req.groupScope, groupId: req.groupId,
-        match: { sourceType: 'loan', sourceId: loan._id, installmentMonth: installment.month },
+        groupScope: req.groupScope, groupId: req.groupId, match,
         recordedBy: req.memberId, note: `Instalment reversed: Month ${month}`, session,
       });
       await updateBankBalance(creditRestored ? -+(paidAmount - creditRestored).toFixed(2) : -paidAmount, req.groupId, session);
@@ -75,7 +77,10 @@ exports.reverseInstallmentPayment = async (req, res) => {
       if (creditRestored) {
         await logTransaction({
           userId: loan.userId, type: 'credit_applied', amount: creditRestored, referenceId: loan._id,
-          note: `K${creditRestored} of credit returned: instalment reversed.`, groupId: req.groupId,
+          note: retainedRestored
+            ? `K${creditRestored} returned (K${retainedRestored} to money kept in the bank): instalment reversed.`
+            : `K${creditRestored} of credit returned: instalment reversed.`,
+          groupId: req.groupId,
         }, session);
       }
 
@@ -92,7 +97,10 @@ exports.reverseInstallmentPayment = async (req, res) => {
       // An overpayment kept as credit is not undone by reversing an instalment.
       const overpaymentKept = await standingOverpayment(req.groupScope, loan._id, session);
 
-      result = { loan, reversedAmount: paidAmount, linkedFines, creditRestored, overpaymentKept };
+      result = {
+        loan, reversedAmount: paidAmount, linkedFines, overpaymentKept, retainedRestored,
+        creditRestored: roundMoney(creditRestored - retainedRestored),
+      };
     });
     // Respond only after the commit has landed.
     res.json({
@@ -101,6 +109,7 @@ exports.reverseInstallmentPayment = async (req, res) => {
       reversedAmount: result.reversedAmount,
       linkedFines: result.linkedFines,
       ...(result.creditRestored ? { creditRestored: result.creditRestored } : {}),
+      ...(result.retainedRestored ? { retainedRestored: result.retainedRestored } : {}),
       ...(result.overpaymentKept ? { overpaymentKept: result.overpaymentKept } : {}),
     });
   } catch (err) {
@@ -254,7 +263,13 @@ const GroupMember = require('../models/GroupMember');
 const Savings = require('../models/Savings');
 const Fine = require('../models/Fine');
 const { lockMember } = require('../utils/memberGuard');
-const { restoreApplied, standingOverpayment } = require('../utils/memberCredit');
+const {
+  EPS, RETAINED, round2: roundMoney, restoreApplied, findUnreversedApplied, standingOverpayment,
+  parseRetainedAmount, getRetainedBalance, listRetained, addCreditRow,
+} = require('../utils/memberCredit');
+const MemberCredit = require('../models/MemberCredit');
+const Threshold = require('../models/Threshold');
+const { disburseScheduledLoan } = require('../utils/scheduledLoan');
 const Transaction = require('../models/Transaction');
 const { resolveLoanAccrualStrategy, resolveLoanAccrualKey, resolveLoanAccrualStrategyForLoan } = require('../utils/strategies/loanAccrual');
 const { logTransaction } = require('./transactionController');
@@ -332,6 +347,11 @@ exports.updateLoan = async (req, res) => {
             throw fail(400, `Cannot edit ${field} after repayments have started.`);
           }
         }
+      }
+
+      if (updates.amount !== undefined && updates.amount !== loan.amount
+        && await getRetainedBalance(req.groupScope, loan._id, session) > EPS) {
+        throw fail(400, 'Cannot edit the amount while money from this loan is kept in the bank. Pay out the kept money, or delete the loan.');
       }
 
       const originalAmount = loan.amount;
@@ -445,6 +465,12 @@ exports.createLoan = async (req, res) => {
   }
 
   try {
+    // The part of the loan the member leaves in the bank (plan 2.7). Absent means none.
+    const retainedAmount = parseRetainedAmount(req.body.retainedAmount);
+    if (retainedAmount > 0 && !(retainedAmount <= Number(amount) + EPS)) {
+      return res.status(400).json({ error: 'The kept amount cannot be more than the loan' });
+    }
+
     // Look up member by name within the group
     const member = await GroupMember.findOne({ name: username, ...req.groupScope, active: true, deletedAt: null });
     if (!member) return res.status(400).json({ error: 'Member not found' });
@@ -457,6 +483,9 @@ exports.createLoan = async (req, res) => {
     const appliedInterestRate = customRate !== undefined ? Number(customRate) : settings.interestRate;
 
     const accrualKey = resolveLoanAccrualKey(settings);
+    if (retainedAmount > 0 && accrualKey === 'revolving_monthly') {
+      return res.status(400).json({ error: 'Only a scheduled loan can be kept in the bank' });
+    }
     const session = await mongoose.startSession();
     let loan;
     try {
@@ -486,40 +515,28 @@ exports.createLoan = async (req, res) => {
           }
         }
 
-        let note;
-        if (accrualKey === 'revolving_monthly') {
-          const strategy = resolveLoanAccrualStrategy(settings);
+        if (accrualKey !== 'revolving_monthly') {
+          loan = await disburseScheduledLoan({
+            groupScope: req.groupScope, groupId: req.groupId, userId, amount, durationMonths: duration,
+            interestRate: appliedInterestRate, settings, createdAt: loanCreatedAt, retainedAmount,
+            recordedBy: req.memberId, session,
+          });
+          return;
+        }
+        const strategy = resolveLoanAccrualStrategy(settings);
 
-          // Top up an existing open revolving loan rather than opening a second one for
-          // the same member — mirrors the workbook's "New Loan total" column.
-          loan = await Loan.findOne({
-            userId, ...req.groupScope, accrualMode: 'revolving', fullyPaid: false, archived: { $ne: true }
-          }).sort({ createdAt: -1 }).session(session);
-          const isTopUp = !!loan;
+        // Top up an existing open revolving loan rather than opening a second one for
+        // the same member — mirrors the workbook's "New Loan total" column.
+        loan = await Loan.findOne({
+          userId, ...req.groupScope, accrualMode: 'revolving', fullyPaid: false, archived: { $ne: true }
+        }).sort({ createdAt: -1 }).session(session);
+        const isTopUp = !!loan;
 
-          if (isTopUp) {
-            strategy.onDisburse(loan, amount, { recordedBy: req.memberId, date: loanCreatedAt });
-            loan.interestRate = appliedInterestRate; // rate can move cycle to cycle; the loan tracks the current one
-          } else {
-            const fields = strategy.onDisburse(null, amount, { recordedBy: req.memberId, date: loanCreatedAt });
-            loan = new Loan({
-              ...req.groupScope,
-              userId,
-              amount,
-              durationMonths: duration,
-              interestRate: appliedInterestRate,
-              interestMethod: settings.interestMethod,
-              installments: [],
-              createdAt: loanCreatedAt,
-              ...fields,
-            });
-          }
-          note = isTopUp
-            ? `Loan top-up of K${amount} — new balance K${strategy.outstanding(loan)}.`
-            : `Revolving loan of K${amount} disbursed.`;
+        if (isTopUp) {
+          strategy.onDisburse(loan, amount, { recordedBy: req.memberId, date: loanCreatedAt });
+          loan.interestRate = appliedInterestRate; // rate can move cycle to cycle; the loan tracks the current one
         } else {
-          const strategy = resolveLoanAccrualStrategy(settings);
-          const { schedule } = strategy.onDisburse(amount, duration, appliedInterestRate);
+          const fields = strategy.onDisburse(null, amount, { recordedBy: req.memberId, date: loanCreatedAt });
           loan = new Loan({
             ...req.groupScope,
             userId,
@@ -527,11 +544,14 @@ exports.createLoan = async (req, res) => {
             durationMonths: duration,
             interestRate: appliedInterestRate,
             interestMethod: settings.interestMethod,
-            installments: schedule,
+            installments: [],
             createdAt: loanCreatedAt,
+            ...fields,
           });
-          note = `Loan of K${amount} created for ${duration} month(s).`;
         }
+        const note = isTopUp
+          ? `Loan top-up of K${amount} — new balance K${strategy.outstanding(loan)}.`
+          : `Revolving loan of K${amount} disbursed.`;
 
         const tx = await logTransaction({
           userId,
@@ -543,9 +563,7 @@ exports.createLoan = async (req, res) => {
           createdAt: loanCreatedAt,
         }, session);
         // Link the disbursement entry to its Transaction (payments-corrections.md note 8).
-        if (accrualKey === 'revolving_monthly') {
-          loan.entries[loan.entries.length - 1].transactionId = tx._id;
-        }
+        loan.entries[loan.entries.length - 1].transactionId = tx._id;
         await loan.save({ session });
         await updateBankBalance(-amount, req.groupId, session);
       });
@@ -569,6 +587,11 @@ exports.deleteLoan = async (req, res) => {
       if (!loan) {
         throw Object.assign(new Error('Loan not found'), { status: 404 });
       }
+      // A closed cycle's records are frozen, and its bank balance was reset: restoring
+      // the disbursement would add money to the current cycle.
+      if (loan.archived) {
+        throw Object.assign(new Error('Cannot delete a loan from a closed cycle'), { status: 400 });
+      }
 
       // Revolving loans have no installments[] to check — a top-up, payment, accrual
       // or capitalisation all show up as entries beyond the single opening
@@ -589,7 +612,44 @@ exports.deleteLoan = async (req, res) => {
       // keeps this correct if that assumption is ever loosened.
       const restoreAmount = loan.accrualMode === 'revolving' ? loan.principalBalance : loan.amount;
 
-      await updateBankBalance(restoreAmount, req.groupId, session);
+      // Money kept in the bank never left, so only the cash part comes back. Once any of
+      // it has been paid out (or used), the loan can no longer be deleted.
+      const keptDeposits = await MemberCredit.find({
+        ...req.groupScope, purpose: RETAINED, sourceId: loan._id, kind: 'deposit', archived: { $ne: true },
+      }).session(session);
+      const kept = roundMoney(keptDeposits.reduce((s, r) => s + r.amount, 0));
+      if (kept > 0) {
+        await lockMember(loan.userId, session);
+        if (await getRetainedBalance(req.groupScope, loan._id, session) < kept - EPS) {
+          throw Object.assign(
+            new Error('Cannot delete this loan: some of the money kept in the bank has already been used or paid out'),
+            { status: 409 }
+          );
+        }
+        for (const row of keptDeposits) {
+          const keptTx = await logTransaction({
+            userId: loan.userId, type: 'member_credit', amount: -row.amount, referenceId: loan._id,
+            note: `Loan deleted: K${row.amount} kept in the bank reversed.`, groupId: req.groupId,
+          }, session);
+          await addCreditRow({
+            groupId: req.groupId, userId: loan.userId, amount: -row.amount, kind: 'reversal', purpose: RETAINED,
+            sourceType: 'loan', sourceId: loan._id, transactionId: keptTx._id, reversalOf: row._id,
+            recordedBy: req.memberId, note: 'Loan deleted',
+          }, session);
+        }
+      }
+      const cashRestored = kept > 0 ? roundMoney(restoreAmount - kept) : restoreAmount;
+
+      await updateBankBalance(cashRestored, req.groupId, session);
+
+      // A deleted forced loan is unlinked from its threshold; the threshold stays issued.
+      if (loan.thresholdId) {
+        await Threshold.updateOne(
+          { ...req.groupScope, _id: loan.thresholdId },
+          { $set: { 'members.$[m].loanId': null, updatedAt: new Date() } },
+          { arrayFilters: [{ 'm.loanId': loan._id }], session }
+        );
+      }
 
       await logTransaction({
         userId: loan.userId,
@@ -602,7 +662,7 @@ exports.deleteLoan = async (req, res) => {
 
       await Loan.findByIdAndDelete(loanId).session(session);
 
-      restored = restoreAmount;
+      restored = cashRestored;
     });
     // Respond only after the commit has landed.
     res.json({ message: `Loan deleted successfully. K${restored} restored to bank balance.` });
@@ -614,6 +674,12 @@ exports.deleteLoan = async (req, res) => {
   }
 };
 
+// Each loan with what is still kept in the bank for it.
+async function withRetainedBalance(groupScope, loans) {
+  const kept = new Map((await listRetained(groupScope)).map(e => [e.loanId, e.balance]));
+  return loans.map(l => ({ ...l.toJSON(), retainedBalance: kept.get(String(l._id)) || 0 }));
+}
+
 exports.getLoansByUser = async (req, res) => {
   try {
     let userId = req.params.id;
@@ -623,7 +689,7 @@ exports.getLoansByUser = async (req, res) => {
       userId = member._id;
     }
     const loans = await Loan.find({ userId, ...req.groupScope, archived: { $ne: true } });
-    res.json(loans);
+    res.json(await withRetainedBalance(req.groupScope, loans));
   } catch (err) {
     res.status(500).json({ error: 'Failed to fetch loans' });
   }
@@ -720,7 +786,7 @@ exports.getAllLoans = async (req, res) => {
   try {
     const loans = await Loan.find({ ...req.groupScope, archived: { $ne: true } })
       .populate('userId', 'name email');
-    res.json(loans);
+    res.json(await withRetainedBalance(req.groupScope, loans));
   } catch (err) {
     res.status(500).json({ error: 'Failed to fetch all loans' });
   }

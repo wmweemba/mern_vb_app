@@ -58,6 +58,7 @@ app.get('/api/health', (req, res) => {
 
 app.use('/api/funds', require('./routes/funds'));
 app.use('/api/member-credit', require('./routes/memberCredit'));
+app.use('/api/threshold', require('./routes/threshold'));
 app.use('/api/social-fund', require('./routes/socialFund'));  // deprecated — delegates to fundController
 
 const clientOptions = {

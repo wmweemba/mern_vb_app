@@ -187,3 +187,28 @@ describe('updateLoan', () => {
     expect(await bank()).toBe(9000);
   });
 });
+
+describe('createLoan interest rate', () => {
+  test('a loan created with interestRate 15 has 15% in its schedule', async () => {
+    await seed(); // the group rate is 10
+    await create({ amount: 1000, duration: 2, interestRate: 15 }).expect(201);
+    const loan = await Loan().findOne();
+    expect(loan.interestRate).toBe(15);
+    expect(loan.installments.map(i => [i.principal, i.interest])).toEqual([[500, 150], [500, 75]]);
+  });
+});
+
+describe('deleteLoan on a closed cycle', () => {
+  test.each([['scheduled', false], ['revolving', true]])('%s: refused, with loan, bank and transactions unchanged', async (_, revolving) => {
+    await seed(revolving);
+    await create().expect(201);
+    await Loan().updateOne({}, { archived: true });
+    const snapshot = async () => ({
+      bank: await bank(), tx: JSON.stringify(await Tx().find().lean()), loans: JSON.stringify(await Loan().find().lean()),
+    });
+    const before = await snapshot();
+    const res = await request(app).delete(`/api/loans/${(await Loan().findOne())._id}`);
+    expect([res.statusCode, res.body.error]).toEqual([400, 'Cannot delete a loan from a closed cycle']);
+    expect(await snapshot()).toEqual(before);
+  });
+});

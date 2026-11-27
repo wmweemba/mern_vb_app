@@ -5,7 +5,8 @@ import SlideoverDrawer from '../components/ui/SlideoverDrawer';
 import axios from 'axios';
 import { useAuth } from '../store/auth';
 import { API_BASE_URL } from '../lib/utils';
-import { reversalNotice } from '../lib/memberCredit';
+import { reversalNotice, formatK } from '../lib/memberCredit';
+import { Link, useSearchParams } from 'react-router-dom';
 import { Accordion, AccordionItem, AccordionTrigger, AccordionContent } from '../components/ui/accordion';
 import { Dialog, DialogTrigger, DialogContent, DialogHeader, DialogTitle, DialogFooter } from '../components/ui/dialog';
 import { FaMoneyBillWave, FaCalendarAlt, FaCheckCircle, FaTimesCircle, FaInfoCircle } from 'react-icons/fa';
@@ -230,6 +231,15 @@ const Loans = () => {
   const [monthEndError, setMonthEndError] = useState('');
   const [monthEndResult, setMonthEndResult] = useState(null);
   const accordionRefs = useRef({});
+  // Opens one loan when linked to (e.g. from the Threshold page).
+  const [searchParams] = useSearchParams();
+  const [forcedBorrowing, setForcedBorrowing] = useState(false);
+  useEffect(() => {
+    axios.get(`${API_BASE_URL}/group-settings`)
+      .then(res => setForcedBorrowing(res.data?.policies?.forcedBorrowing === 'threshold'
+        && res.data?.policies?.loanAccrual !== 'revolving_monthly'))
+      .catch(() => setForcedBorrowing(false));
+  }, []);
 
   const fetchLoans = async () => {
     setLoading(true); setError('');
@@ -250,7 +260,9 @@ const Loans = () => {
     return () => window.removeEventListener('loanDataChanged', handleLoanDataChange);
   }, []);
 
-  const canAddLoan = ['admin', 'treasurer', 'loan_officer'].includes(user?.role);
+  // Matches routes/loans.js: creating and deleting a loan are not open to treasurers.
+  const canAddLoan = ['admin', 'loan_officer'].includes(user?.role);
+  const canDeleteLoan = ['admin', 'loan_officer'].includes(user?.role);
   const canEditLoan = ['admin', 'treasurer', 'loan_officer'].includes(user?.role);
   const canRunMonthEnd = ['admin', 'treasurer'].includes(user?.role);
   const hasRevolvingLoans = loans.some(l => l.accrualMode === 'revolving');
@@ -295,6 +307,11 @@ const Loans = () => {
       <div className="flex items-center justify-between mb-5">
         <h1 className="text-2xl font-bold text-text-primary">Loans</h1>
         <div className="flex items-center gap-2">
+          {forcedBorrowing && canEditLoan && (
+            <Link to="/thresholds" className="border border-border-default text-text-primary text-sm font-medium rounded-full px-4 py-2 hover:bg-surface-page transition-colors">
+              Threshold
+            </Link>
+          )}
           {canRunMonthEnd && hasRevolvingLoans && (
             <button
               onClick={openMonthEndPreview}
@@ -324,7 +341,7 @@ const Loans = () => {
       )}
 
       {!loading && !error && (
-        <Accordion type="single" collapsible onValueChange={handleAccordionChange}>
+        <Accordion type="single" collapsible defaultValue={searchParams.get('loan') || undefined} onValueChange={handleAccordionChange}>
           {loans.map((loan) => (
             <AccordionItem
               key={loan._id}
@@ -335,7 +352,15 @@ const Loans = () => {
               <AccordionTrigger className="py-4">
                 <div className="flex items-center gap-2 w-full">
                   <FaMoneyBillWave className="text-text-secondary flex-shrink-0" />
-                  <span className="font-semibold text-text-primary">{loan.userId?.name}</span>
+                  <span className="text-left">
+                    <span className="font-semibold text-text-primary">{loan.userId?.name}</span>
+                    {loan.retainedBalance > 0 && (
+                      <span className="block text-xs font-normal text-text-secondary">Kept in bank {formatK(loan.retainedBalance)}</span>
+                    )}
+                  </span>
+                  {loan.forced && (
+                    <span className="px-3 py-1 rounded-full text-xs font-semibold uppercase tracking-wide bg-trial-bg text-trial-text">Forced</span>
+                  )}
                   <span className="ml-auto font-bold text-text-primary">
                     K{Number(loan.accrualMode === 'revolving' ? (loan.principalBalance || 0) + (loan.interestOutstanding || 0) : loan.amount).toLocaleString()}
                   </span>
@@ -412,7 +437,7 @@ const Loans = () => {
                         Edit Loan
                       </button>
                     )}
-                    {canEditLoan && !loan.fullyPaid && (
+                    {canDeleteLoan && !loan.fullyPaid && (
                       <button
                         className="px-3 py-1.5 bg-status-overdue-bg border border-status-overdue-text text-status-overdue-text text-xs font-medium rounded-full hover:opacity-80 transition-opacity"
                         onClick={() => { setDeletingLoan(loan); setDeleteError(''); }}
@@ -532,7 +557,11 @@ const Loans = () => {
           <DialogContent>
             <DialogHeader><DialogTitle>Delete Loan</DialogTitle></DialogHeader>
             <div className="mb-2 text-sm">Are you sure you want to <strong>permanently delete</strong> the loan for <strong>{deletingLoan.userId?.name}</strong> (K{Number(deletingLoan.amount).toLocaleString()})?</div>
-            <div className="text-xs text-text-secondary mb-2">The disbursed amount will be restored to the bank balance. This cannot be undone.</div>
+            <div className="text-xs text-text-secondary mb-2">
+              {deletingLoan.retainedBalance > 0
+                ? 'Only the cash that was paid out goes back to the bank balance; the money kept in the bank for this loan is cancelled. This cannot be undone.'
+                : 'The disbursed amount will be restored to the bank balance. This cannot be undone.'}
+            </div>
             {deleteError && <div className="text-status-overdue-text text-sm mb-2">{deleteError}</div>}
             <DialogFooter>
               <button

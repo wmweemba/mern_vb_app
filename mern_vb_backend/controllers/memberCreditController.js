@@ -7,8 +7,10 @@ const { logTransaction } = require('./transactionController');
 const { parseReceivedAt } = require('../utils/receivedAt');
 const { lockMember } = require('../utils/memberGuard');
 const {
-  EPS, round2, getBalance, assertNoUnpaidFines, findOverdueInstalments, addCreditRow,
+  EPS, RETAINED, round2, getBalance, getRetainedBalance, listRetainedWithLoans,
+  assertNoUnpaidFines, findOverdueInstalments, addCreditRow,
 } = require('../utils/memberCredit');
+const Loan = require('../models/Loans');
 
 const OFFICERS = ['admin', 'treasurer', 'loan_officer'];
 const fail = (status, message) => Object.assign(new Error(message), { status });
@@ -47,9 +49,18 @@ async function findMember(req, { username, userId }, includeInactive = false) {
 
 const rowsFor = (req, userId) => MemberCredit.find({ ...req.groupScope, userId, archived: { $ne: true } }).sort({ createdAt: -1, _id: -1 });
 
+// Loan money kept in the bank is reported per loan, never inside the credit balance.
+const publicRetained = ({ loanId, loanAmount, balance }) => ({ loanId, loanAmount, balance });
+
 async function memberView(req, userId) {
   const rows = await rowsFor(req, userId);
-  return { userId, balance: round2(rows.reduce((s, r) => s + r.amount, 0)), history: rows };
+  const general = rows.filter(r => r.purpose !== RETAINED);
+  return {
+    userId,
+    balance: round2(general.reduce((s, r) => s + r.amount, 0)),
+    retained: (await listRetainedWithLoans(req.groupScope, { userId })).map(publicRetained),
+    history: rows,
+  };
 }
 
 // GET /api/member-credit/me
@@ -69,8 +80,12 @@ exports.getBalances = async (req, res) => {
     for (const r of rows) {
       const id = String(r.userId?._id || r.userId);
       const cur = byMember.get(id) || { userId: id, name: r.userId?.name || '', balance: 0 };
-      cur.balance = round2(cur.balance + r.amount);
+      if (r.purpose !== RETAINED) cur.balance = round2(cur.balance + r.amount);
       byMember.set(id, cur);
+    }
+    const kept = await listRetainedWithLoans(req.groupScope);
+    for (const cur of byMember.values()) {
+      cur.retained = kept.filter(e => e.userId === cur.userId).map(publicRetained);
     }
     res.json([...byMember.values()].sort((a, b) => a.name.localeCompare(b.name)));
   } catch (err) { sendError(res, err, 'Failed to fetch credit balances'); }
@@ -135,30 +150,46 @@ exports.deposit = async (req, res) => {
   } catch (err) { sendError(res, err, 'Failed to record credit'); }
 };
 
-// POST /api/member-credit/refund  - pay credit back out to the member
+// POST /api/member-credit/refund  - pay credit back out to the member, or (with
+// purpose 'retained_loan' and loanId) pay out money kept in the bank for a loan
 exports.refund = async (req, res) => {
   try {
     const amount = positiveAmount(req.body.amount);
-    const { note } = req.body;
+    const { note, purpose, loanId } = req.body;
     if (note !== undefined && (typeof note !== 'string' || note.length > 500)) throw fail(400, 'Note must be text of at most 500 characters');
+    const isRetained = purpose === RETAINED;
+    if (loanId && !isRetained) throw fail(400, "A loanId is only used with purpose 'retained_loan'");
+    if (isRetained && !mongoose.isValidObjectId(loanId)) throw fail(400, 'Choose the loan whose kept money is being paid out');
     const member = await findMember(req, req.body, true);
 
-    const row = await inTransaction(async (session) => {
+    const { row, balance } = await inTransaction(async (session) => {
       await lockMember(member._id, session);
-      await assertNoUnpaidFines(req.groupScope, member._id, session);
-      const balance = await getBalance(req.groupScope, member._id, session);
-      if (amount > balance + EPS) throw fail(400, `Only K${balance} credit is available`);
+      let pool = {};
+      let available;
+      if (isRetained) {
+        // Allowed while fines are unpaid: it is the member's own loan cash.
+        const loan = await Loan.findOne({ _id: loanId, userId: member._id, ...req.groupScope, archived: { $ne: true } }).session(session);
+        if (!loan) throw fail(404, 'Loan not found');
+        available = await getRetainedBalance(req.groupScope, loan._id, session);
+        if (amount > available + EPS) throw fail(400, `Only K${available} is kept in the bank for this loan`);
+        pool = { purpose: RETAINED, sourceType: 'loan', sourceId: loan._id };
+      } else {
+        await assertNoUnpaidFines(req.groupScope, member._id, session);
+        available = await getBalance(req.groupScope, member._id, session);
+        if (amount > available + EPS) throw fail(400, `Only K${available} credit is available`);
+      }
       const tx = await logTransaction({
-        userId: member._id, type: 'member_credit', amount: -amount, groupId: req.groupId, note: note || 'Credit paid out',
+        userId: member._id, type: 'member_credit', amount: -amount, groupId: req.groupId, referenceId: pool.sourceId,
+        note: note || (isRetained ? 'Money kept in the bank paid out' : 'Credit paid out'),
       }, session);
       const created = await addCreditRow({
-        groupId: req.groupId, userId: member._id, amount: -amount, kind: 'refund',
+        groupId: req.groupId, userId: member._id, amount: -amount, kind: 'refund', ...pool,
         transactionId: tx._id, note, recordedBy: req.memberId,
       }, session);
       await updateBankBalance(-amount, req.groupId, session);
-      return created;
+      return { row: created, balance: round2(available - amount) };
     });
-    res.json({ message: 'Credit paid out', credit: row, balance: await getBalance(req.groupScope, member._id) });
+    res.json({ message: isRetained ? 'Kept money paid out' : 'Credit paid out', credit: row, balance });
   } catch (err) { sendError(res, err, 'Failed to pay out credit'); }
 };
 
@@ -175,6 +206,7 @@ exports.reverseCredit = async (req, res) => {
       if (!row) throw fail(404, 'Credit entry not found');
       if (!['deposit', 'overpayment'].includes(row.kind)) throw fail(400, 'Only a deposit or overpayment entry can be reversed');
       if (row.archived) throw fail(400, 'Cannot reverse a credit entry from a closed cycle');
+      if (row.purpose === RETAINED && row.kind === 'deposit') throw fail(409, 'Pay out the kept money, or delete the loan');
       await lockMember(row.userId, session);
       if (await MemberCredit.exists({ ...req.groupScope, reversalOf: row._id }).session(session)) {
         throw fail(400, 'This entry is already reversed');

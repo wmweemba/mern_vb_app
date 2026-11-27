@@ -128,7 +128,11 @@ function AppRoutes() {
       } />
       <Route path="/thresholds" element={
         <ProtectedRoute>
-          <Layout><Thresholds /></Layout>
+          <Layout>
+            <RoleRoute roles={['admin', 'treasurer', 'loan_officer']}>
+              <Thresholds />
+            </RoleRoute>
+          </Layout>
         </ProtectedRoute>
       } />
       <Route path="/reports" element={

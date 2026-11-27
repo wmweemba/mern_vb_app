@@ -79,6 +79,7 @@ export const REPORTS = {
       { key: 'used', label: 'Used', money: true },
       { key: 'paidOut', label: 'Paid out', money: true },
       { key: 'balance', label: 'Balance', money: true },
+      { key: 'keptInBank', label: 'Loan money kept in bank', money: true, optional: 'hasKeptMoney' },
     ],
     lineColumns: [
       { key: 'date', label: 'Date', nowrap: true },
@@ -96,6 +97,7 @@ export const REPORTS = {
       { label: 'Used', value: money(s.used) },
       { label: 'Paid out', value: money(s.paidOut) },
       { label: 'Balance held', value: money(s.balance) },
+      ...(s.keptInBank !== undefined ? [{ label: 'Loan money kept in bank', value: money(s.keptInBank) }] : []),
     ],
   },
   transactions: {
@@ -139,7 +141,13 @@ export function downloadReport(key, data, { groupName, format, cycleLabel } = {}
   const rows = data.rows || [];
   const sheets = [{ name: def.sheetNames[0], columns, rows, totals: totalsFor(columns, rows) }];
   if (def.lineColumns && data.lines) {
-    sheets.push({ name: def.sheetNames[1], columns: def.lineColumns, rows: data.lines, totals: totalsFor(def.lineColumns, data.lines) });
+    // The credit history mixes ordinary credit with loan money kept in the bank, which
+    // are never added together, so with kept money it has no total row.
+    const mixedPools = key === 'credit' && data.hasKeptMoney;
+    sheets.push({
+      name: def.sheetNames[1], columns: def.lineColumns, rows: data.lines,
+      totals: mixedPools ? undefined : totalsFor(def.lineColumns, data.lines),
+    });
   }
   exportTableReport({
     title: `${def.title} Report`,
