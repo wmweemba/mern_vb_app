@@ -141,7 +141,13 @@ export function downloadReport(key, data, { groupName, format, cycleLabel } = {}
   const rows = data.rows || [];
   const sheets = [{ name: def.sheetNames[0], columns, rows, totals: totalsFor(columns, rows) }];
   if (def.lineColumns && data.lines) {
-    sheets.push({ name: def.sheetNames[1], columns: def.lineColumns, rows: data.lines, totals: totalsFor(def.lineColumns, data.lines) });
+    // The credit history mixes ordinary credit with loan money kept in the bank, which
+    // are never added together, so with kept money it has no total row.
+    const mixedPools = key === 'credit' && data.hasKeptMoney;
+    sheets.push({
+      name: def.sheetNames[1], columns: def.lineColumns, rows: data.lines,
+      totals: mixedPools ? undefined : totalsFor(def.lineColumns, data.lines),
+    });
   }
   exportTableReport({
     title: `${def.title} Report`,

@@ -138,7 +138,7 @@ export default function Thresholds() {
   };
 
   return (
-    <div className="py-4 w-full max-w-4xl mx-auto mobile-safe-bottom pb-20 space-y-4">
+    <div className="py-4 w-full max-w-4xl mx-auto pb-20 space-y-4">
       <div className="flex items-center justify-between gap-3">
         <div>
           <h1 className="text-2xl font-bold text-text-primary">Threshold</h1>

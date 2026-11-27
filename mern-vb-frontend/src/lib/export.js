@@ -205,6 +205,8 @@ export function exportThreshold({ groupName, subtitle, columns, rows, footer, fo
     body: footer.map(f => [f.label, formatMoney(f.amount)]),
     startY: doc.lastAutoTable.finalY + 6,
     theme: 'grid',
+    // The footer is read as one block: never split it across pages.
+    pageBreak: 'avoid',
     rowPageBreak: 'avoid',
     styles: { fontSize: 8 },
     columnStyles: { 0: { cellWidth: 70 }, 1: { cellWidth: 40, halign: 'right' } },

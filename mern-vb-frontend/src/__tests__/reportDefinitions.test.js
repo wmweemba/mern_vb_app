@@ -22,3 +22,13 @@ test('downloadReport(loans) Excel produces Loans and Payments sheets', () => {
 test('summaryStats formats money', () => {
   expect(REPORTS.loans.summaryStats({ loanCount: 2, borrowed: 3500 })[1].value).toBe('K3,500');
 });
+
+test('credit history has no total row when it mixes kept money with ordinary credit', () => {
+  const historyRows = (hasKeptMoney) => {
+    XLSX.utils.json_to_sheet.mockClear();
+    downloadReport('credit', { hasKeptMoney, rows: [], lines: [{ amount: 4000 }, { amount: 300 }] }, { format: 'excel' });
+    return XLSX.utils.json_to_sheet.mock.calls[1][0];
+  };
+  expect(historyRows(true).map(r => r.Amount)).toEqual([4000, 300]);
+  expect(historyRows(false).map(r => r.Amount)).toEqual([4000, 300, 4300]);
+});
