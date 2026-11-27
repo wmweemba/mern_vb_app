@@ -260,7 +260,9 @@ const Loans = () => {
     return () => window.removeEventListener('loanDataChanged', handleLoanDataChange);
   }, []);
 
-  const canAddLoan = ['admin', 'treasurer', 'loan_officer'].includes(user?.role);
+  // Matches routes/loans.js: creating and deleting a loan are not open to treasurers.
+  const canAddLoan = ['admin', 'loan_officer'].includes(user?.role);
+  const canDeleteLoan = ['admin', 'loan_officer'].includes(user?.role);
   const canEditLoan = ['admin', 'treasurer', 'loan_officer'].includes(user?.role);
   const canRunMonthEnd = ['admin', 'treasurer'].includes(user?.role);
   const hasRevolvingLoans = loans.some(l => l.accrualMode === 'revolving');
@@ -435,7 +437,7 @@ const Loans = () => {
                         Edit Loan
                       </button>
                     )}
-                    {canEditLoan && !loan.fullyPaid && (
+                    {canDeleteLoan && !loan.fullyPaid && (
                       <button
                         className="px-3 py-1.5 bg-status-overdue-bg border border-status-overdue-text text-status-overdue-text text-xs font-medium rounded-full hover:opacity-80 transition-opacity"
                         onClick={() => { setDeletingLoan(loan); setDeleteError(''); }}

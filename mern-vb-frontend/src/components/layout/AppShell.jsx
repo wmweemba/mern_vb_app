@@ -41,7 +41,7 @@ export default function AppShell({ children }) {
   const [showActionSheet, setShowActionSheet] = useState(false);
 
   const ACTION_ITEMS = [
-    { label: 'Add Loan', icon: DollarSign, roles: ['admin', 'treasurer', 'loan_officer'], action: () => { setShowActionSheet(false); navigate('/loans'); } },
+    { label: 'Add Loan', icon: DollarSign, roles: ['admin', 'loan_officer'], action: () => { setShowActionSheet(false); navigate('/loans'); } },
     { label: 'Add Savings', icon: PiggyBank, roles: ['admin', 'treasurer', 'loan_officer'], action: () => { setShowActionSheet(false); navigate('/savings'); } },
     { label: 'Record Payment', icon: CreditCard, roles: ['admin', 'treasurer', 'loan_officer'], action: () => { setShowActionSheet(false); setShowPayment(true); } },
     { label: 'Record Payout', icon: ArrowUpRight, roles: ['admin', 'treasurer', 'loan_officer'], action: () => { setShowActionSheet(false); setShowPayment(true); } },
