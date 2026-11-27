@@ -65,7 +65,10 @@ exports.generateEnhancedReport = async (req, res) => {
         // Unlike the other reports, a member sees only their own credit.
         const creditScope = req.role === 'member' ? { ...scope, userId: req.memberId } : scope;
         const rows = await MemberCredit.find(creditScope).populate('userId', 'name');
-        built = buildMemberCreditReport(rows);
+        const loanIds = rows.filter(r => r.purpose === 'retained_loan').map(r => r.sourceId);
+        const loans = loanIds.length
+          ? await Loan.find({ ...req.groupScope, _id: { $in: loanIds } }).select('amount') : [];
+        built = buildMemberCreditReport(rows, new Map(loans.map(l => [String(l._id), l.amount])));
         break;
       }
       case 'transactions': {

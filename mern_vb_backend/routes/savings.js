@@ -2,8 +2,7 @@
 const express = require('express');
 const router = express.Router();
 const savingsController = require('../controllers/savingsController');
-const thresholdController = require('../controllers/thresholdController');
-const { verifyToken, requireRole } = require('../middleware/auth');
+const { verifyToken } = require('../middleware/auth');
 const { resolveGroup } = require('../middleware/resolveGroup');
 const { checkTrial } = require('../middleware/checkTrial');
 
@@ -23,9 +22,5 @@ router.put('/:savingId/reverse', verifyToken, resolveGroup, checkTrial, allowRol
 router.get('/export', verifyToken, resolveGroup, checkTrial, savingsController.exportSavingsReport);
 // router.get('/export/pdf', verifyToken, resolveGroup, checkTrial, savingsController.exportSavingsReportPDF);
 router.get('/dashboard', verifyToken, resolveGroup, checkTrial, savingsController.getDashboardStats);
-
-// Threshold routes
-router.post('/thresholds', verifyToken, resolveGroup, checkTrial, requireRole('admin'), thresholdController.createThreshold);
-router.get('/thresholds/latest', verifyToken, resolveGroup, checkTrial, thresholdController.getLatestThreshold);
 
 module.exports = router;

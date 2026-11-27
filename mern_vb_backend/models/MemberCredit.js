@@ -14,8 +14,10 @@ const memberCreditSchema = new Schema({
     required: true,
     enum: ['overpayment', 'deposit', 'applied_saving', 'applied_loan', 'applied_fine', 'refund', 'reversal'],
   },
-  purpose: { type: String, enum: ['general', 'future_savings'], default: 'general' },
+  purpose: { type: String, enum: ['general', 'future_savings', 'retained_loan'], default: 'general' },
   forMonth: { type: Number },
+  // 'retained_loan' rows are loan money the member left with the group: they always carry
+  // sourceType 'loan' + that loan's sourceId, and are never part of general credit.
   sourceType: { type: String, enum: ['saving', 'loan', 'fine'] },
   sourceId: { type: Schema.Types.ObjectId },
   installmentMonth: { type: Number },

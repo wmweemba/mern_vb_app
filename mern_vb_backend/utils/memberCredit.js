@@ -14,6 +14,7 @@ const { lockMember } = require('./memberGuard');
 
 // Who may record, apply, refund and reverse credit.
 const CREDIT_ROLES = ['admin', 'treasurer', 'loan_officer'];
+const RETAINED = 'retained_loan';
 const EPS = 0.005;
 const round2 = (n) => Math.round((Number(n) + Number.EPSILON) * 100) / 100;
 const fail = (status, message, extra) => Object.assign(new Error(message), { status, ...(extra ? { extra } : {}) });
@@ -24,18 +25,53 @@ function assertCreditRole(req) {
   }
 }
 
-// "How much of this comes from credit". Absent, '' or 0 means none.
-function parseCreditAmount(value) {
+// An optional money field: absent, '' or 0 means none.
+function parseOptionalAmount(value, label) {
   if (value === undefined || value === null || value === '') return 0;
   const n = Number(value);
-  if (!Number.isFinite(n) || n < 0) throw fail(400, 'Credit amount must be a number, 0 or more');
-  if (Math.abs(n - round2(n)) > 1e-9) throw fail(400, 'Credit amount can have at most 2 decimals');
+  if (!Number.isFinite(n) || n < 0) throw fail(400, `${label} must be a number, 0 or more`);
+  if (Math.abs(n - round2(n)) > 1e-9) throw fail(400, `${label} can have at most 2 decimals`);
   return round2(n);
 }
+// "How much of this comes from credit".
+const parseCreditAmount = (value) => parseOptionalAmount(value, 'Credit amount');
+// "How much is kept in the bank" / "how much comes from the money kept for this loan".
+const parseRetainedAmount = (value) => parseOptionalAmount(value, 'Kept amount');
 
+// General credit. Money kept for a loan is ring-fenced and never counted here.
 async function getBalance(groupScope, userId, session = null) {
-  const rows = await MemberCredit.find({ ...groupScope, userId, archived: { $ne: true } }).select('amount').session(session);
+  const rows = await MemberCredit.find({ ...groupScope, userId, purpose: { $ne: RETAINED }, archived: { $ne: true } }).select('amount').session(session);
   return round2(rows.reduce((s, r) => s + r.amount, 0));
+}
+
+// What is still kept in the bank for one loan.
+async function getRetainedBalance(groupScope, loanId, session = null) {
+  const rows = await MemberCredit.find({ ...groupScope, purpose: RETAINED, sourceId: loanId, archived: { $ne: true } }).select('amount').session(session);
+  return round2(rows.reduce((s, r) => s + r.amount, 0));
+}
+
+// Kept balances above zero, one entry per loan: [{ loanId, userId, balance }].
+// `match` narrows the rows (e.g. { userId }).
+async function listRetained(groupScope, match = {}, session = null) {
+  const rows = await MemberCredit.find({ ...groupScope, ...match, purpose: RETAINED, archived: { $ne: true } })
+    .select('amount sourceId userId').session(session);
+  const byLoan = new Map();
+  for (const r of rows) {
+    const id = String(r.sourceId);
+    const cur = byLoan.get(id) || { loanId: id, userId: String(r.userId), balance: 0 };
+    cur.balance = round2(cur.balance + r.amount);
+    byLoan.set(id, cur);
+  }
+  return [...byLoan.values()].filter(e => e.balance > EPS);
+}
+
+// listRetained plus each loan's original amount, for screens and messages.
+async function listRetainedWithLoans(groupScope, match = {}, session = null) {
+  const entries = await listRetained(groupScope, match, session);
+  if (!entries.length) return [];
+  const loans = await Loan.find({ ...groupScope, _id: { $in: entries.map(e => e.loanId) } }).select('amount').session(session);
+  const amounts = new Map(loans.map(l => [String(l._id), l.amount]));
+  return entries.map(e => ({ ...e, loanAmount: amounts.get(e.loanId) }));
 }
 
 async function assertNoUnpaidFines(groupScope, userId, session) {
@@ -76,12 +112,18 @@ async function assertNothingOverdue(groupScope, userId, session) {
 
 // Takes `amount` of the member's credit inside the caller's transaction. The member
 // guard is written first so two simultaneous spends conflict and the balance, re-read
-// here, can never go below zero.
-async function spendCredit({ groupScope, groupId, userId, amount, kind, session, ...rowFields }) {
+// here, can never go below zero. Two pools: general credit (default), or the money
+// kept in the bank for one loan ({ retainedLoanId }), which only pays that loan.
+async function spendCredit({ groupScope, groupId, userId, amount, kind, session, retainedLoanId, ...rowFields }) {
   await lockMember(userId, session);
-  const balance = await getBalance(groupScope, userId, session);
-  if (amount > balance + EPS) throw fail(400, `Only K${balance} credit is available`);
-  const [row] = await MemberCredit.create([{ groupId, userId, amount: -round2(amount), kind, ...rowFields }], { session });
+  const balance = retainedLoanId
+    ? await getRetainedBalance(groupScope, retainedLoanId, session)
+    : await getBalance(groupScope, userId, session);
+  if (amount > balance + EPS) {
+    throw fail(400, retainedLoanId ? `Only K${balance} is kept in the bank for this loan` : `Only K${balance} credit is available`);
+  }
+  const pool = retainedLoanId ? { purpose: RETAINED, sourceType: 'loan', sourceId: retainedLoanId } : {};
+  const [row] = await MemberCredit.create([{ groupId, userId, amount: -round2(amount), kind, ...rowFields, ...pool }], { session });
   return row;
 }
 
@@ -139,7 +181,8 @@ async function standingOverpayment(groupScope, loanId, session = null) {
 }
 
 module.exports = {
-  CREDIT_ROLES, EPS, round2, assertCreditRole, parseCreditAmount, getBalance,
+  CREDIT_ROLES, EPS, RETAINED, round2, assertCreditRole, parseCreditAmount, parseRetainedAmount,
+  getBalance, getRetainedBalance, listRetained, listRetainedWithLoans,
   assertNoUnpaidFines, findOverdueInstalments, assertNothingOverdue,
   spendCredit, addCreditRow, findUnreversedApplied, restoreApplied, standingOverpayment,
 };
