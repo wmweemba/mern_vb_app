@@ -64,10 +64,10 @@ The earlier preview figures (20,204.25, then 20,334.92) differed only because th
 ## 4. Open questions for Uche
 
 1. **Q1.** In May, "Forced loans already given plus advance saving" = April forced loans **÷ 2** + K2,000 (cell C51). Why half? Does it mean half the April forced loans were still sitting in the account, or is it a coincidence of that month?
-2. **Q2.** What makes up November's K27,133 "loans left in bank"? Are these loans already counted in each member's Total Loan?
+2. **Q2.** What makes up November's K27,133 "loans left in bank"? Are these loans already counted in each member's Total Loan? **Answered 2026-11-27:** the November figure became K24,666.67, all kept loans (William K6,666.67, Chilala K10,000, four K4,000 loans with K2,000 each left), and yes, kept loans count in Total Loan. Design: `plan_kamesha_demo.md` 2.7.
 3. **Q3.** Is `b_i` every loan the member took this cycle, including loans already repaid? (The sheet sums the whole cycle's loans, so we assume yes.)
 4. **Q4.** Are honorary members and new members (constitution 8.6: they can't borrow until month 3) included in the threshold count?
-5. **Q5.** Can a member decline a forced loan and pay only the 10% interest instead, like Grace Kalele's group's interest quota? Or must the cash be taken?
+5. **Q5.** Can a member decline a forced loan and pay only the 10% interest instead, like Grace Kalele's group's interest quota? Or must the cash be taken? **Answered 2026-11-27:** a forced loan can be left in the bank, with the interest paid in cash and the principal settled from the kept money (`plan_kamesha_demo.md` 2.7).
 6. **Q6.** The Loan Summary heading "Borrowed K26,836 and Above" and the "Interest on Forced Loan 2" column look left over from an earlier cycle. Confirm they can be ignored.
 
 ## 5. What exists in Chama360 today

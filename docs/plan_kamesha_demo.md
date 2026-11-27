@@ -39,6 +39,8 @@ Meeting: second Saturday of the month. For each meeting, a payment's `receivedAt
 | Late | Saturday 00:00 to 13:59 | K200 **per late item**: late savings K200, late loan repayment another K200 (9.2.7) |
 | Non-payment | Saturday 14:00 onwards, or not paid | savings: K500 instead of K200 (9.2.3); loan instalment: 15% of the unpaid scheduled amount instead of K200 (9.2.6) |
 
+**What counts as the loan item (William, 2026-11-27).** Lateness is judged on **this month's scheduled instalment** only. Money paid later towards older arrears, which were already penalised in the month they were missed, attracts no new late fee. Katongo is the example: her November instalment was covered by K5,500 on 5 November, so her Saturday payments (towards her October arrears and K822 penalty) carry no fee. Each month's miss is penalised once, in its own month, as on Idah's and Mpanga's sheets.
+
 **Where the times come from.** Bank statements give dates only, but mobile money credits carry the time in their reference: `MP261114.0524` is 14 Nov 2026 at 05:24. EFT and branch deposits have no time; a Saturday credit without a time needs the officer to pick a band.
 
 ### 2.3 Missed or short loan instalment (from every sheet)
@@ -65,6 +67,42 @@ Each deposit earns `deposit × 10% × months left in the cycle`, counting its ow
 ### 2.6 Loan term by amount (constitution 8.6 table)
 
 K0–2,000: 1 month. K2,001–5,000: 2. K5,001–19,999: 3. K20,000+: 4. The app sets `durationMonths` from this table when a loan is created; the officer can still change it.
+
+### 2.7 Loans kept in the bank (O3, designed 2026-11-27, Opus)
+
+**What the sheets show (confirmed by William 2026-11-27).** Six November loans were kept in full: William K20,000 (September, K6,666.67 left after November), Chilala K20,000 (October, K10,000 left), and Veronique, Patricia Mwale, Naomi and Aimee K4,000 each (October, K2,000 left each). Together that is the K24,666.67 taken off the bank balance to get the pot, principal only. The sheets record each instalment at its full amount (for example Patricia's K2,400) although only the interest came in as cash. Patricia Mwale borrowed K4,000 in October and left all of it in the bank. Her November instalment is K2,400 (K2,000 principal + K400 interest). She paid the interest in cash and the K2,000 principal came out of the money she had left in the bank, so her cash due was K1,960 (K1,000 savings + K400 interest + K560 penalties). December is the same: K2,000 from the bank, K200 interest in cash. Her K4,000 still counts in "Total Loan" for the threshold, and what is left in the bank is one of the deductions behind the K24,666.67. Her late K360 penalty is 15% of the **whole** K2,400, so the kept money only counts as paid when she pays.
+
+So a kept loan is a normal scheduled loan (same schedule, same reducing interest) whose principal instalments are paid from money the member left with the group instead of from new cash.
+
+**How the app records it: disbursement plus ring-fenced credit.** This is the route member credit section 5 left open, and it keeps every existing total true.
+
+| Event | Transactions | Bank |
+|---|---|---|
+| K4,000 loan, all kept in the bank | `loan` −4,000, `member_credit` +4,000 (credit row `deposit`, purpose `retained_loan`, `sourceType: 'loan'`, `sourceId` = the loan) | 0 |
+| K10,000 loan, K6,000 taken, K4,000 kept | `loan` −10,000, `member_credit` +4,000 | −6,000 |
+| November instalment K2,400: K400 cash + K2,000 kept | `loan_payment` +2,400, `credit_applied` −2,000 | +400 |
+| Member later takes K1,000 of the kept money out | `member_credit` −1,000 (credit row `refund`, purpose `retained_loan`) | −1,000 |
+
+Why this route and not "only disburse the cash part":
+- **Loan totals stay true.** The loan is K4,000 in `loan` transactions, and every instalment is a full `loan_payment`, so `auditBankBalance.js`'s "transaction loan payments vs actual payments" check, cycle collections, interest obligation and reports need no change. Disbursing only the cash part would leave `loan_payment` totals short of the instalments paid.
+- **Bank balance stays true.** The app's balance moves only by cash, matching the real account.
+- **No new transaction type.** `member_credit` and `credit_applied` are already explicit cases in `balanceEffect()` in `auditBankBalance.js`, `auditCurrentCycle.js` and `fixBalanceCorrection.js`, and the "credit ledger vs credit transactions" check still holds because every retained row has its `member_credit` or `credit_applied` partner.
+- **Reversals already work.** Reversing an instalment calls `restoreApplied`, which copies `purpose` and `sourceId` onto the reversal row, so the K2,000 goes back to that loan's kept balance and the bank moves by the cash part only.
+
+**Rules.**
+1. **Ring-fenced to its own loan.** Kept money is not general credit. A member's general credit balance leaves out `retained_loan` rows; a loan's kept balance is the sum of `retained_loan` rows with that `sourceId`. Kept money can only (a) pay instalments of that loan or (b) be paid out to the member. It never pays fines, savings or another loan. The "credit clears fines first" rule (member credit section 2.3) does not apply to it, because it is the loan itself, not the member's spare money.
+2. **Recording.** `createLoan` takes an optional `retainedAmount` (0 to the loan amount, default 0, so nothing changes for anyone who does not send it). The loan, both transactions and the credit row are written in the loan's existing transaction. Forced loans (Phase D) take the same per-member field.
+3. **Paying an instalment.** The repayment form shows "Kept in bank K2,000" for that loan and a field "From kept money" (default: the principal still due on the next instalment, capped at the kept balance). It is applied through the existing credit-funded payment path (`payments[].creditAmount`, `credit_applied`), with a separate `retainedAmount` input so it cannot draw on general credit. A payment can be entirely from kept money (cash 0), for an officer who settles it at the meeting.
+4. **Timing for penalties (Phase C).** The instalment's arrival time is the cash part's, as for any credit-funded payment. Kept money does not make an instalment on time by itself, matching Patricia's K360.
+5. **Paying out.** "Pay out kept money" uses the existing payout endpoint with purpose `retained_loan` and the loan id. Allowed while fines are unpaid (it is the member's loan cash). Refused above the kept balance.
+6. **Delete and edit.** `deleteLoan` on an untouched loan also reverses the kept deposit in the same transaction (reversal credit row + `member_credit` −kept), so the bank gets back only the cash that left. `updateLoan` refuses an amount change while anything is kept.
+7. **Cycle end.** Already covered: `beginNewCycle` refuses while any credit is above zero. Its message names kept-loan money separately ("Patricia Mwale K2,000 kept for loan of K4,000").
+8. **Screens.** Members never see kept money as "credit". The member's Dashboard and the credit report show it on its own line, "Loan money kept in bank", per loan. The Loans page shows the kept balance on the loan.
+9. **Threshold page (Phase D).** The optional "Retained loans" note line is prefilled with the group's total kept balance, "Future savings" with `future_savings` credit, and "Overpayments" with general credit. They stay notes; the pot is still typed (O4). The cash check when issuing forced loans uses each loan's **cash part** (amount − kept), since `createLoan` has no cash check today and Phase D adds one.
+
+**Tests (Sonnet, with the phase that builds it).** Every table row checking bank, transactions, credit and the audit's own `balanceEffect` together; kept money refused for fines, savings, another loan and above its balance; general credit cannot draw on kept money and kept money is not counted in general credit; instalment reversal returns kept money to the same loan; delete restores only the cash part; cycle end refused with a kept balance; nothing changes when `retainedAmount` is not sent.
+
+**Where it is built.** With Phase D, since forced loans and the threshold page are its first users and the seed (Phase F) needs it for Patricia Mwale.
 
 ## 3. What exists today
 
@@ -163,11 +201,11 @@ Payout (`plan_shareout_calculator.md`) follows after the demo; it is not needed 
 - **Waivers (2026-11-25):** any one of admin, treasurer or loan officer may approve, edit or waive any penalty, including late fees.
 - **Roles for the demo (agreed):** William admin, Uche loan officer, Theresa treasurer.
 - **November 2026 cases for the walkthrough** (meeting Saturday 14 Nov, deadline Friday 13 Nov 23:59):
-  - **Edna:** Katongo's K3,750 deposit at 05:24 on Saturday equals Edna's November due (K1,000 savings + K2,750 loan), so both were late: the review proposes K200 + K200. Both sheets record one K200 ("Late Subscription"), paid.
-  - **Katongo:** K1,000 on 9 Nov (on time), K5,500 on 5 Nov, K2,835 at 05:34 and K3,200 at 13:27 on Saturday (labelled "Katongo balance + Edna penalty"). Less K200 for Edna, that is K12,335, matching Katongo's K11,325.33 loan + K1,000 savings + K10 fine. Part of the loan arrived late before 14:00, so the review proposes K200. No late fee is recorded on either sheet.
+  - **Edna:** her K1,000 savings arrived on Saturday morning before the meeting, so it was late: K200 ("Late Subscription"), paid. Still to confirm for the seed (William): did her K2,750 loan instalment arrive by Friday? If it came in the same Saturday deposit, the review proposes a second K200 and the group's single charge is shown as a waiver.
+  - **Katongo:** K1,000 on 9 Nov (on time), K5,500 on 5 Nov, K2,835 at 05:34 and K3,200 at 13:27 on Saturday (K3,000 of her remaining balance + Edna's K200 penalty). Less K200 for Edna, that is K12,335, matching Katongo's K11,325.33 loan + K1,000 savings + K10 fine. Her November instalment (K5,023.33) was covered on 5 Nov, and the Saturday money cleared October arrears already penalised K822, so the review proposes **no** late fee (2.2). This matches both sheets.
   - **Patricia Mwale:** paid after the meeting. The review proposes K500 + K360; the group accepted K200 + K360 = K560. Cash due K1,960 (K1,000 savings + K400 interest + K560); K1,950 was paid, so K10 is owed. The other K2,000 of the K2,400 instalment was principal left in the bank (see below).
   - **Idah:** paid K4,000 in November, reducing the total owed. Uche's sheet lacks the payment; the K4,000 penalty on both sheets is not seeded (O2).
-- **O1.** D2 charges K200 per late item, but the group charged Edna once for two late items, and Katongo nothing. Keep D2, with the differences handled as waivers in the review? The demo does not have to match every group figure, so differences are shown as review decisions.
+- **O1 (settled 2026-11-27).** D2 stands: K200 per late item. The apparent differences were facts, not a different rule: Edna's K200 was for her late savings, and Katongo's late money paid arrears already penalised. The late-fee rule is judged on each month's scheduled instalment (2.2). Any remaining difference (Patricia Mwale's K500 savings non-payment accepted as K200) is an edit in the review.
 - **O2 (decided 2026-11-25).** Idah's K4,000 November penalty is removed from the seed. The K4,000 payment stays; the review proposes K1,600 (15% of K14,666.67 − K4,000).
-- **O3. Money left in the bank.** Members may leave a normal or forced loan in the bank and pay only its interest; that money is excluded from the pot. The app has no such state: disbursing lowers its balance although the bank's does not move. Opus designs this before Phases D and F (how a loan is marked retained, how its principal is settled without cash, and the effect on the bank balance).
+- **O3 (decided 2026-11-27). Money left in the bank.** Design in section 2.7, confirmed by William: a normal disbursement plus a ring-fenced `retained_loan` credit tied to the loan; instalment principal is paid from it, interest in cash. Forced loans can be kept in the bank too (threshold plan Q5: yes). The K24,666.67 deduction is **kept loans only**: William K6,666.67, Chilala K10,000, and K2,000 each for Veronique, Patricia Mwale, Naomi and Aimee (William to Sampa, 2026-11-27).
 - **O4 (decided 2026-11-25). Bank balance for the demo: K150,456.80.** This was an agreed figure, not the true bank balance at the time: the chairperson gave a waiver to calculate the forced loans from it, and Uche's sheet uses it. The seed starts there; Katongo's K3,200 and Patricia Mwale's K1,950 are listed as later receipts. Any gap against the seeded payments goes in one labelled opening balance. The pot stays K125,790.13. Because the group can agree a figure, the app must let officers type the pot and never block it for differing from the app's bank balance; issuing the loans is still checked against available cash.
