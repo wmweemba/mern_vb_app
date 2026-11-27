@@ -138,7 +138,7 @@ export default function Thresholds() {
   };
 
   return (
-    <div className="py-4 w-full max-w-4xl mx-auto mobile-safe-bottom space-y-4">
+    <div className="py-4 w-full max-w-4xl mx-auto mobile-safe-bottom pb-20 space-y-4">
       <div className="flex items-center justify-between gap-3">
         <div>
           <h1 className="text-2xl font-bold text-text-primary">Threshold</h1>
@@ -222,7 +222,7 @@ export default function Thresholds() {
                   <td className="py-2 pr-3 text-center">
                     <input type="checkbox" aria-label={`Include ${m.name}`} checked={!isExcluded} disabled={issued}
                       onChange={(e) => changeExcluded(e.target.checked ? excluded.filter(x => x !== id) : [...excluded, id])}
-                      className="h-4 w-4 rounded border-border-default text-brand-primary focus:ring-brand-primary" />
+                      className="h-4 w-4 rounded border-border-default accent-brand-primary focus:ring-brand-primary" />
                   </td>
                   <td className="py-2 pr-3 text-right font-semibold text-text-primary">{forced > 0 ? formatK(forced) : '—'}</td>
                   <td className="py-2 pr-3 text-right text-text-secondary">{forced > 0 ? formatK(result.interest) : '—'}</td>
