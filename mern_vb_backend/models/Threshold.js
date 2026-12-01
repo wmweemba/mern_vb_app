@@ -33,6 +33,17 @@ const thresholdSchema = new Schema({
     overLend: { type: Number, default: 0 },
     retained: { type: Number, default: 0 },
   },
+  // Set at issue when the forced loans, kept amounts included, were more than the free
+  // cash and an officer confirmed that exact over-lend. Not totals.overLend, which is
+  // the amount rounding the threshold up lends above the pot.
+  overLendConfirmed: {
+    type: new Schema({
+      amount: { type: Number, required: true },
+      by: { type: Schema.Types.ObjectId, ref: 'GroupMember' },
+      at: { type: Date, required: true },
+    }, { _id: false }),
+    default: undefined,
+  },
   createdBy: { type: Schema.Types.ObjectId, ref: 'GroupMember' },
   updatedAt: { type: Date, default: Date.now },
   issuedBy: { type: Schema.Types.ObjectId, ref: 'GroupMember' },

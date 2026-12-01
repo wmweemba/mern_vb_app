@@ -130,6 +130,12 @@ async function cashPosition(groupScope, session = null) {
   return { bankBalance, keptInBank, cashAvailable: round2(bankBalance - keptInBank) };
 }
 
+// How much of the forced loans, kept amounts included, the free cash does not cover.
+// Newly kept money counts too: it joins the ring-fenced money, so it needs real cash
+// behind it just as much as money paid out.
+const shortfallOf = (forcedTotal, cashAvailable) => Math.max(0, round2(forcedTotal - cashAvailable));
+const money = (v) => `K${v.toLocaleString('en-US')}`;
+
 // Prefills for the note lines. General credit is split per member into what is left of
 // future-savings deposits (spends are taken from other credit first) and the rest.
 async function noteLinePrefills(groupScope) {
@@ -180,6 +186,8 @@ exports.getInputs = async (req, res) => {
       interestRate: req.groupSettings.interestRate,
       members,
       ...prefills,
+      // Only a saved, unissued draft has forced loans waiting to be covered.
+      shortfall: threshold?.status === 'draft' ? shortfallOf(threshold.totals.forced, prefills.cashAvailable) : null,
       threshold,
     });
   } catch (err) { sendError(res, err, 'Failed to load threshold inputs'); }
@@ -193,7 +201,8 @@ exports.preview = async (req, res) => {
     const noteLines = parseNoteLines(req.body.noteLines);
     const borrowing = await loadBorrowing(req.groupScope);
     const cash = await cashPosition(req.groupScope);
-    res.json({ ...calculate({ borrowing, excluded, pot, settings: req.groupSettings }), noteLines, ...cash });
+    const calc = calculate({ borrowing, excluded, pot, settings: req.groupSettings });
+    res.json({ ...calc, noteLines, ...cash, shortfall: shortfallOf(calc.totals.forced, cash.cashAvailable) });
   } catch (err) { sendError(res, err, 'Failed to calculate the threshold'); }
 };
 
@@ -272,6 +281,8 @@ exports.saveDraft = async (req, res) => {
 
 // POST /api/threshold/issue  - creates every forced loan, or none.
 // Optional `expectedUpdatedAt`: the draft the officer confirmed on screen.
+// `confirmOverLend`: required when the forced loans are more than the free cash, and
+// must equal the shortfall as it stands inside this transaction.
 exports.issue = async (req, res) => {
   try {
     const expected = req.body?.expectedUpdatedAt;
@@ -302,13 +313,24 @@ exports.issue = async (req, res) => {
       const forced = members.filter(m => m.forcedAmount > 0);
       if (!forced.length) throw fail(400, 'No member needs a forced loan');
 
-      // The only comparison with the bank: the cash that would actually leave it, against
-      // what is free once money already kept in the bank for members' loans is set aside.
       const cashNeeded = round2(forced.reduce((s, m) => s + m.forcedAmount - m.retainedAmount, 0));
       const cash = await cashPosition(req.groupScope, session);
-      if (cashNeeded > cash.cashAvailable + EPS) {
-        const money = (v) => `K${v.toLocaleString('en-US')}`;
-        throw fail(409, `Not enough free cash: these loans pay out ${money(cashNeeded)}, but only ${money(cash.cashAvailable)} is free (bank ${money(cash.bankBalance)} less ${money(cash.keptInBank)} kept in the bank for members' loans)`, { cashNeeded, ...cash });
+      const forcedTotal = calc.totals.forced;
+      const shortfall = shortfallOf(forcedTotal, cash.cashAvailable);
+      const figures = { cashNeeded, forcedTotal, ...cash, shortfall };
+      // No confirmation can pay out cash the bank does not hold.
+      if (cashNeeded > cash.bankBalance + EPS) {
+        throw fail(409, `Not enough cash: these loans pay out ${money(cashNeeded)} but the bank balance is ${money(cash.bankBalance)}`, figures);
+      }
+      const confirmed = req.body?.confirmOverLend;
+      const isConfirming = confirmed !== undefined && confirmed !== null;
+      const matches = typeof confirmed === 'number' && Math.abs(confirmed - shortfall) < EPS;
+      const explanation = `These forced loans total ${money(forcedTotal)} but only ${money(cash.cashAvailable)} is free (bank ${money(cash.bankBalance)} less ${money(cash.keptInBank)} kept in the bank for members' loans). Over-lend ${money(shortfall)}.`;
+      if (shortfall > EPS && !matches) {
+        throw fail(409, isConfirming ? `The over-lend is not what was confirmed. ${explanation}` : explanation, figures);
+      }
+      if (shortfall <= EPS && isConfirming && !matches) {
+        throw fail(409, 'The figures have changed and there is no longer an over-lend. Review and issue again.', figures);
       }
 
       // No savings-multiple limit and no term-by-amount table: a forced loan is not a
@@ -326,6 +348,7 @@ exports.issue = async (req, res) => {
         loanIds.set(m.userId, loan._id);
       }
 
+      if (shortfall > EPS) draft.overLendConfirmed = { amount: shortfall, by: req.memberId, at: createdAt };
       draft.set({
         status: 'issued', exactThreshold: calc.exactThreshold, threshold: calc.threshold,
         roundingStep: calc.roundingStep,

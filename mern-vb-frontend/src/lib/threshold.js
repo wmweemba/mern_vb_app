@@ -21,16 +21,22 @@ export function invalidRetained(retained, calc) {
   });
 }
 
-// When these loans would pay out more cash than is free, the figures to warn with;
-// otherwise null. `cash` is { bankBalance, keptInBank, cashAvailable } from the server;
-// `keptTotal` is what members would keep from these forced loans.
-export function cashShortfall(calc, keptTotal, cash) {
-  if (!calc || cash?.cashAvailable === undefined) return null;
-  const cashNeeded = round2(calc.totals.forced - keptTotal);
-  return cashNeeded > cash.cashAvailable + 0.005 ? { cashNeeded, ...cash } : null;
-}
+// The server's cash figures when the forced loans are more than the free cash (kept
+// amounts included), otherwise null. The server calculates the shortfall.
+export const overLendOf = (calc) => (calc?.shortfall > 0.005 ? calc : null);
 
-export const cashShortfallText = (s) => `These loans would pay out ${formatK(s.cashNeeded)}, but only ${formatK(s.cashAvailable)} is free (bank ${formatK(s.bankBalance)} less ${formatK(s.keptInBank)} kept in the bank for members' loans). Use a smaller pot or a smaller rounding step, or keep more of these loans in the bank.`;
+export const overLendText = (c) => `These forced loans total ${formatK(c.totals.forced)} but only ${formatK(c.cashAvailable)} is free (bank ${formatK(c.bankBalance)} less ${formatK(c.keptInBank)} kept in the bank for members' loans). Over-lend ${formatK(c.shortfall)}.`;
+
+export const overLendConfirmLabel = (c) => `I confirm an over-lend of ${formatK(c.shortfall)} that comes out of money kept for members' loans`;
+
+// "Over-lend of K1,100 confirmed by Theresa on 01/12/2026", for the issued view and
+// exports; null when none was needed.
+export function confirmedOverLendText(threshold) {
+  const c = threshold?.overLendConfirmed;
+  if (!c) return null;
+  const who = threshold.members?.find(m => String(m.userId) === String(c.by))?.name;
+  return `Over-lend of ${formatK(c.amount)} confirmed${who ? ` by ${who}` : ''} on ${new Date(c.at).toLocaleDateString('en-GB', { timeZone: 'Africa/Lusaka' })}`;
+}
 
 export function summaryCards(calc) {
   return [
@@ -104,5 +110,9 @@ export function buildThresholdExport({ calc, noteLines = [], cycleStartDate }) {
     { label: 'Balance for forced loans', amount: calc.pot },
     { label: 'Minimum loan amount', amount: calc.threshold },
   ];
+  const confirmedText = confirmedOverLendText(calc);
+  if (confirmedText) {
+    footer.push({ label: `${confirmedText}, from money kept for members' loans`, amount: calc.overLendConfirmed.amount });
+  }
   return { columns, rows, footer };
 }
