@@ -1,5 +1,4 @@
 const { Parser } = require('json2csv');
-require('jspdf-autotable');
 const GroupMember = require('../models/GroupMember');
 const BankBalance = require('../models/BankBalance');
 const Transaction = require('../models/Transaction');
