@@ -59,7 +59,7 @@ Opus plans anything that touches financial schema, payment or balance bugs, or m
 
 ## Verification Loop: run before every push to main
 
-1. **Tests**: `cd mern_vb_backend && pnpm test` and/or `cd mern-vb-frontend && pnpm test`. All must pass. `loanSavingsController.test.js` and `reportController.test.js` matter most.
+1. **Tests**: `cd mern_vb_backend && pnpm test` and/or `cd mern-vb-frontend && pnpm test`. All must pass. `loanSavingsController.test.js` and `enhancedReports.test.js` matter most.
 2. **Financial audit**, if you touched `loanCalculator.js`, `paymentController.js`, `bankBalanceController.js`, `loanController.js` or `GroupSettings`: `cd mern_vb_backend && node scripts/auditBankBalance.js --all`. A discrepancy over ZMW 1 on a group you touched means stop and investigate. William's Group carries a known ~K18,177 test-data drift.
 3. **console.log sweep**: `grep -r "console.log" mern_vb_backend/controllers mern_vb_backend/utils mern_vb_backend/routes mern-vb-frontend/src`.
 4. **Hardcoded values**: none in financial logic.
