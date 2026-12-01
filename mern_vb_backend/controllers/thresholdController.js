@@ -119,12 +119,22 @@ function calculate({ borrowing, excluded, pot, settings }) {
   };
 }
 
+// What forced loans may pay out of. The bank balance includes money members left in the
+// bank for their own loans, which is ring-fenced and not free to lend. Queries run one
+// at a time so they can share a transaction session.
+async function cashPosition(groupScope, session = null) {
+  const bank = await BankBalance.findOne({ ...groupScope }).session(session);
+  const retained = await listRetained(groupScope, {}, session);
+  const bankBalance = round2(bank?.balance || 0);
+  const keptInBank = round2(retained.reduce((s, e) => s + e.balance, 0));
+  return { bankBalance, keptInBank, cashAvailable: round2(bankBalance - keptInBank) };
+}
+
 // Prefills for the note lines. General credit is split per member into what is left of
 // future-savings deposits (spends are taken from other credit first) and the rest.
 async function noteLinePrefills(groupScope) {
-  const [bank, retained, rows] = await Promise.all([
-    BankBalance.findOne({ ...groupScope }),
-    listRetained(groupScope),
+  const [cash, rows] = await Promise.all([
+    cashPosition(groupScope),
     MemberCredit.find({ ...groupScope, purpose: { $ne: RETAINED }, archived: { $ne: true } }).select('userId amount purpose'),
   ]);
   const perMember = new Map();
@@ -142,12 +152,11 @@ async function noteLinePrefills(groupScope) {
     future += share;
     other += total - share;
   }
-  const bankBalance = round2(bank?.balance || 0);
   return {
-    bankBalance,
+    ...cash,
     noteLines: [
-      { label: 'Bank balance', amount: bankBalance },
-      { label: 'Retained loans', amount: round2(retained.reduce((s, e) => s + e.balance, 0)) },
+      { label: 'Bank balance', amount: cash.bankBalance },
+      { label: 'Retained loans', amount: cash.keptInBank },
       { label: 'Future savings', amount: round2(future) },
       { label: 'Overpayments', amount: round2(other) },
     ],
@@ -183,7 +192,8 @@ exports.preview = async (req, res) => {
     const excluded = parseExcluded(req.body.excludedUserIds);
     const noteLines = parseNoteLines(req.body.noteLines);
     const borrowing = await loadBorrowing(req.groupScope);
-    res.json({ ...calculate({ borrowing, excluded, pot, settings: req.groupSettings }), noteLines });
+    const cash = await cashPosition(req.groupScope);
+    res.json({ ...calculate({ borrowing, excluded, pot, settings: req.groupSettings }), noteLines, ...cash });
   } catch (err) { sendError(res, err, 'Failed to calculate the threshold'); }
 };
 
@@ -292,13 +302,13 @@ exports.issue = async (req, res) => {
       const forced = members.filter(m => m.forcedAmount > 0);
       if (!forced.length) throw fail(400, 'No member needs a forced loan');
 
-      // The only comparison with the bank: the cash that would actually leave it.
+      // The only comparison with the bank: the cash that would actually leave it, against
+      // what is free once money already kept in the bank for members' loans is set aside.
       const cashNeeded = round2(forced.reduce((s, m) => s + m.forcedAmount - m.retainedAmount, 0));
-      const bank = await BankBalance.findOne({ ...req.groupScope }).session(session);
-      const bankBalance = round2(bank?.balance || 0);
-      if (cashNeeded > bankBalance + EPS) {
+      const cash = await cashPosition(req.groupScope, session);
+      if (cashNeeded > cash.cashAvailable + EPS) {
         const money = (v) => `K${v.toLocaleString('en-US')}`;
-        throw fail(409, `Not enough cash: these loans pay out ${money(cashNeeded)} but the bank balance is ${money(bankBalance)}`, { cashNeeded, bankBalance });
+        throw fail(409, `Not enough free cash: these loans pay out ${money(cashNeeded)}, but only ${money(cash.cashAvailable)} is free (bank ${money(cash.bankBalance)} less ${money(cash.keptInBank)} kept in the bank for members' loans)`, { cashNeeded, ...cash });
       }
 
       // No savings-multiple limit and no term-by-amount table: a forced loan is not a

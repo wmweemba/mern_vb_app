@@ -305,3 +305,42 @@ test("another group's threshold is invisible", async () => {
   await issue(o).expect(404);
   expect((await Th().findOne()).status).toBe('draft');
 });
+
+// Bank K5,600 of which K3,100 is kept for another loan; 18 members, pot K2,500, step
+// K100: T = K200, so the forced loans total K3,600 (over-lend K1,100).
+async function keptMoneyExample({ cash = 5600 } = {}) {
+  await seed();
+  await M.Settings().updateOne({}, { 'policies.forcedBorrowing': 'threshold', thresholdRoundingStep: 100 });
+  await M.Bank().updateOne({ groupId: GROUP }, { balance: cash });
+  await M.GroupMember().create(Array.from({ length: 15 }, (_, i) => ({ groupId: GROUP, role: 'member', name: `Member ${i}` })));
+  // The kept loan belongs to someone who has left, so it does not enter the calculation.
+  const leaver = await M.GroupMember().create({ groupId: GROUP, role: 'member', name: 'Left Member', active: false });
+  const loan = await loanOf(leaver._id, 3100);
+  await M.Credit().create({ groupId: GROUP, userId: leaver._id, amount: 3100, kind: 'deposit', purpose: 'retained_loan', sourceType: 'loan', sourceId: loan._id });
+}
+
+test('issue leaves out money already kept in the bank', async () => {
+  await keptMoneyExample();
+  const preview = (await t.post('/api/threshold/preview', body({ pot: 2500 }))).body;
+  expect(preview).toMatchObject({ threshold: 200, bankBalance: 5600, keptInBank: 3100, cashAvailable: 2500 });
+  expect(preview.totals).toMatchObject({ forced: 3600, overLend: 1100 });
+  expect((await t.get('/api/threshold/inputs')).body).toMatchObject({ bankBalance: 5600, keptInBank: 3100, cashAvailable: 2500 });
+  await saveDraft({ pot: 2500 }).expect(200);
+  const before = await state();
+  const res = await issue(); // K3,600 is below the bank balance but above what is free
+  expect(res.statusCode).toBe(409);
+  expect(res.body).toEqual({
+    error: "Not enough free cash: these loans pay out K3,600, but only K2,500 is free (bank K5,600 less K3,100 kept in the bank for members' loans)",
+    cashNeeded: 3600, bankBalance: 5600, keptInBank: 3100, cashAvailable: 2500,
+  });
+  expect(await state()).toEqual(before);
+});
+
+test('issue succeeds when it pays out exactly what is free, and not one ngwee less free', async () => {
+  await keptMoneyExample({ cash: 6699.99 });
+  await saveDraft({ pot: 2500 }).expect(200);
+  await issue().expect(409);
+  await M.Bank().updateOne({ groupId: GROUP }, { balance: 6700 });
+  await issue().expect(201);
+  expect(await bank()).toBe(3100); // exactly the kept money remains
+});

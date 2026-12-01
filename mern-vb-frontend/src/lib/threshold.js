@@ -21,6 +21,17 @@ export function invalidRetained(retained, calc) {
   });
 }
 
+// When these loans would pay out more cash than is free, the figures to warn with;
+// otherwise null. `cash` is { bankBalance, keptInBank, cashAvailable } from the server;
+// `keptTotal` is what members would keep from these forced loans.
+export function cashShortfall(calc, keptTotal, cash) {
+  if (!calc || cash?.cashAvailable === undefined) return null;
+  const cashNeeded = round2(calc.totals.forced - keptTotal);
+  return cashNeeded > cash.cashAvailable + 0.005 ? { cashNeeded, ...cash } : null;
+}
+
+export const cashShortfallText = (s) => `These loans would pay out ${formatK(s.cashNeeded)}, but only ${formatK(s.cashAvailable)} is free (bank ${formatK(s.bankBalance)} less ${formatK(s.keptInBank)} kept in the bank for members' loans). Use a smaller pot or a smaller rounding step, or keep more of these loans in the bank.`;
+
 export function summaryCards(calc) {
   return [
     { label: 'Exact threshold', value: formatK(calc.exactThreshold) },

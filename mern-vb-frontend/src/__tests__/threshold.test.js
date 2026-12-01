@@ -108,6 +108,38 @@ describe('Threshold page', () => {
     expect(screen.queryByText('Save draft')).toBeNull();
   });
 
+  it('warns and blocks Issue when the loans would pay out more than is free; keeping more clears it', async () => {
+    // K14,100 forced, but only K10,000 of the K13,100 bank balance is free.
+    const cash = { bankBalance: 13100, keptInBank: 3100, cashAvailable: 10000 };
+    const saved = { ...calc, status: 'draft', updatedAt: 'stamp', noteLines: [], totals: { ...calc.totals, retained: 0 } };
+    axios.get.mockResolvedValue({ data: { ...inputs, ...cash, threshold: saved } });
+    axios.post.mockResolvedValue({ data: { ...calc, ...cash } });
+    render(<Thresholds />);
+    await screen.findByText('K20,099.34');
+    await waitFor(() => expect(axios.post).toHaveBeenCalled());
+    expect(await screen.findByText(/would pay out K14,100, but only K10,000 is free \(bank K13,100 less K3,100 kept/)).toBeInTheDocument();
+    expect(screen.getByText(/smaller pot or a smaller rounding step, or keep more/)).toBeInTheDocument();
+    expect(screen.getByText('Issue forced loans')).toBeDisabled();
+    fireEvent.change(screen.getByLabelText('Kept in bank for Uche'), { target: { value: '4100' } });
+    expect(screen.queryByText(/Not enough free cash/)).toBeNull();
+  });
+
+  it('shows the server refusal and turns on the warning when the bank moved after the page calculated', async () => {
+    const cash = { bankBalance: 20000, keptInBank: 0, cashAvailable: 20000 };
+    const saved = { ...calc, status: 'draft', updatedAt: 'stamp', noteLines: [], totals: { ...calc.totals, retained: 0 } };
+    axios.get.mockResolvedValue({ data: { ...inputs, ...cash, threshold: saved } });
+    axios.post.mockResolvedValue({ data: { ...calc, ...cash } });
+    render(<Thresholds />);
+    await screen.findByText('K20,099.34');
+    await waitFor(() => expect(screen.getByText('Issue forced loans')).not.toBeDisabled());
+    fireEvent.click(screen.getByText('Issue forced loans'));
+    axios.post.mockRejectedValueOnce({ response: { status: 409, data: { error: 'Not enough free cash: server message', bankBalance: 20000, keptInBank: 15000, cashAvailable: 5000 } } });
+    fireEvent.click(screen.getByText('Issue loans'));
+    expect(await screen.findByText('Not enough free cash: server message')).toBeInTheDocument();
+    expect(screen.getByText(/only K5,000 is free/)).toBeInTheDocument();
+    expect(screen.getByText('Issue forced loans')).toBeDisabled();
+  });
+
   it('redirects when forced borrowing is off', async () => {
     axios.get.mockRejectedValue({ response: { status: 404 } });
     render(<Thresholds />);

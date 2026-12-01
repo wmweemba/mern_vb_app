@@ -9,6 +9,7 @@ import { formatK } from '../lib/memberCredit';
 import { exportThreshold } from '../lib/export';
 import {
   noteLinesTotal, retainedPayload, invalidRetained, summaryCards, issueConfirmText, forcedMembers, buildThresholdExport,
+  cashShortfall, cashShortfallText,
 } from '../lib/threshold';
 
 const inputCls = 'h-12 w-full border border-border-default rounded-md px-3.5 text-sm text-text-primary bg-surface-card focus:border-brand-primary focus:outline-none transition-colors placeholder:text-text-muted disabled:opacity-60';
@@ -90,7 +91,9 @@ export default function Thresholds() {
   const badKept = issued || !calc ? [] : invalidRetained(retained, calc);
   const keptTotal = issued ? saved.totals.retained : noteLinesTotal(Object.values(retainedPayload(retained, calc)).map(amount => ({ amount })));
   const canSave = !!calc && !badKept.length && !busy;
-  const canIssue = saved?.status === 'draft' && !dirty && !!calc && forcedMembers(saved).length > 0 && !busy;
+  // The newest cash figures: from the last calculation, else from when the page loaded.
+  const shortfall = issued ? null : cashShortfall(calc, keptTotal, calc?.cashAvailable === undefined ? inputs : calc);
+  const canIssue = saved?.status === 'draft' && !dirty && !!calc && !shortfall && forcedMembers(saved).length > 0 && !busy;
 
   const lineRecords = () => noteLines.map(l => ({ label: l.label, amount: l.amount === '' ? 0 : Number(l.amount) }));
 
@@ -121,6 +124,12 @@ export default function Thresholds() {
       window.dispatchEvent(new Event('loanDataChanged'));
     } catch (err) {
       setError(errorText(err, 'Failed to issue forced loans'));
+      // The bank has moved since the page calculated: warn with the server's figures.
+      const body = err.response?.data;
+      if (body?.cashAvailable !== undefined) {
+        const { bankBalance, keptInBank, cashAvailable } = body;
+        setCalc(current => current && { ...current, bankBalance, keptInBank, cashAvailable });
+      }
     } finally {
       setBusy(false);
       setConfirming(false);
@@ -254,6 +263,12 @@ export default function Thresholds() {
         </p>
       )}
       {error && <p role="alert" className="text-sm text-status-overdue-text">{error}</p>}
+      {shortfall && (
+        <div role="alert" className="bg-status-pending-bg text-status-pending-text rounded-md px-3 py-2 text-sm">
+          <p className="font-semibold">Not enough free cash to issue these loans</p>
+          <p className="mt-1">{cashShortfallText(shortfall)}</p>
+        </div>
+      )}
 
       <div className="flex flex-wrap gap-3 justify-end">
         <button type="button" className={ghostBtn} disabled={!shown} onClick={() => download('excel')}>Export Excel</button>
@@ -265,7 +280,7 @@ export default function Thresholds() {
           </>
         )}
       </div>
-      {!issued && !canIssue && calc && <p className="text-xs text-text-secondary text-right">Save the draft before issuing forced loans.</p>}
+      {!issued && !canIssue && !shortfall && calc && <p className="text-xs text-text-secondary text-right">Save the draft before issuing forced loans.</p>}
 
       {confirming && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40">
