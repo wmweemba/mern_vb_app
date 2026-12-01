@@ -256,9 +256,21 @@ test('cash check uses the cash part only', async () => {
   expect(res.statusCode).toBe(409);
   expect(res.body).toMatchObject({ cashNeeded: 5000, bankBalance: 3999 });
   expect(await state()).toEqual(before);
+  // Keeping K1,001 brings the cash within the bank, but all K5,000 must still be
+  // covered or confirmed.
   await saveDraft({ retained: { [CAROL]: 1001 } }).expect(200);
-  await issue().expect(201);
+  expect((await issue()).body).toMatchObject({ cashNeeded: 3999, shortfall: 1001 });
+  await issue(t, { confirmOverLend: 1001 }).expect(201);
   expect(await bank()).toBe(0);
+});
+
+test('no confirmation can pay out more than the bank holds', async () => {
+  await ready({ cash: 3999 });
+  await saveDraft().expect(200);
+  const before = await state();
+  const res = await issue(t, { confirmOverLend: 1001 });
+  expect([res.statusCode, res.body.error]).toEqual([409, 'Not enough cash: these loans pay out K5,000 but the bank balance is K3,999']);
+  expect(await state()).toEqual(before);
 });
 
 test('a failure on the last loan writes nothing', async () => {
@@ -304,4 +316,116 @@ test("another group's threshold is invisible", async () => {
   expect(res.body.members.map(m => m.name)).toEqual(['Dan Other']);
   await issue(o).expect(404);
   expect((await Th().findOne()).status).toBe('draft');
+});
+
+// Money already kept in the bank for a loan of someone who has left, so the loan does
+// not enter the calculation.
+async function keptForLeaver(amount) {
+  const leaver = await M.GroupMember().create({ groupId: GROUP, role: 'member', name: 'Left Member', active: false });
+  const loan = await loanOf(leaver._id, amount);
+  await M.Credit().create({ groupId: GROUP, userId: leaver._id, amount, kind: 'deposit', purpose: 'retained_loan', sourceType: 'loan', sourceId: loan._id });
+}
+
+// Bank K5,600 of which K3,100 is kept; 18 members, pot K2,500, step K100: T = K200, so
+// the forced loans total K3,600.
+async function keptMoneyExample({ cash = 5600 } = {}) {
+  await seed();
+  await M.Settings().updateOne({}, { 'policies.forcedBorrowing': 'threshold', thresholdRoundingStep: 100 });
+  await M.Bank().updateOne({ groupId: GROUP }, { balance: cash });
+  await M.GroupMember().create(Array.from({ length: 15 }, (_, i) => ({ groupId: GROUP, role: 'member', name: `Member ${i}` })));
+  await keptForLeaver(3100);
+}
+const EXPLANATION = "These forced loans total K3,600 but only K2,500 is free (bank K5,600 less K3,100 kept in the bank for members' loans). Over-lend K1,100.";
+
+test('over-lend: refused without confirmation, with the figures; preview and inputs return them', async () => {
+  await keptMoneyExample();
+  const preview = (await t.post('/api/threshold/preview', body({ pot: 2500 }))).body;
+  expect(preview).toMatchObject({ threshold: 200, bankBalance: 5600, keptInBank: 3100, cashAvailable: 2500, shortfall: 1100 });
+  expect(preview.totals.forced).toBe(3600);
+  expect((await t.get('/api/threshold/inputs')).body).toMatchObject({ keptInBank: 3100, cashAvailable: 2500, shortfall: null });
+  await saveDraft({ pot: 2500 }).expect(200);
+  expect((await t.get('/api/threshold/inputs')).body.shortfall).toBe(1100);
+  const before = await state();
+  const res = await issue();
+  expect(res.statusCode).toBe(409);
+  expect(res.body).toEqual({
+    error: EXPLANATION, cashNeeded: 3600, forcedTotal: 3600, bankBalance: 5600, keptInBank: 3100, cashAvailable: 2500, shortfall: 1100,
+  });
+  expect(await state()).toEqual(before);
+});
+
+test('over-lend: a wrong or stale amount is refused and the new figure returned', async () => {
+  await keptMoneyExample();
+  await saveDraft({ pot: 2500 }).expect(200);
+  const before = await state();
+  for (const confirmOverLend of [1099.99, 1100.01, 0, '1100', true]) {
+    const res = await issue(t, { confirmOverLend });
+    expect([res.statusCode, res.body.shortfall, res.body.error]).toEqual([409, 1100, `The over-lend is not what was confirmed. ${EXPLANATION}`]);
+  }
+  expect(await state()).toEqual(before);
+  // The bank moves after the officer ticked K1,100.
+  await M.Bank().updateOne({ groupId: GROUP }, { balance: 5500 });
+  const stale = await issue(t, { confirmOverLend: 1100 });
+  expect([stale.statusCode, stale.body.shortfall]).toEqual([409, 1200]);
+  // And when the shortfall disappears altogether, the old tick does not pass either.
+  await M.Bank().updateOne({ groupId: GROUP }, { balance: 7000 });
+  const gone = await issue(t, { confirmOverLend: 1100 });
+  expect([gone.statusCode, gone.body.shortfall]).toEqual([409, 0]);
+  expect(await M.Loan().countDocuments({ forced: true })).toBe(0);
+});
+
+test('over-lend: the exact confirmation issues and is saved on the record', async () => {
+  await keptMoneyExample();
+  await saveDraft({ pot: 2500 }).expect(200);
+  const res = await issue(t, { confirmOverLend: 1100 });
+  expect(res.statusCode).toBe(201);
+  const saved = (await Th().findOne()).overLendConfirmed;
+  expect([saved.amount, String(saved.by), saved.at instanceof Date]).toEqual([1100, String(OFFICER_ID), true]);
+  expect(res.body.threshold.overLendConfirmed.amount).toBe(1100);
+  expect((await t.get('/api/threshold/inputs')).body.shortfall).toBeNull();
+  expect(await bank()).toBe(2000);
+});
+
+test('over-lend: keeping K1,100 of the new loans is still K1,100 short', async () => {
+  await keptMoneyExample();
+  const members = await M.GroupMember().find({ groupId: GROUP, active: { $ne: false } }).sort({ name: 1 }).limit(6);
+  const retained = Object.fromEntries(members.map((m, i) => [String(m._id), i < 5 ? 200 : 100]));
+  await saveDraft({ pot: 2500, retained }).expect(200);
+  expect((await Th().findOne()).totals.retained).toBe(1100);
+  const res = await issue();
+  expect([res.statusCode, res.body.cashNeeded, res.body.shortfall]).toEqual([409, 2500, 1100]);
+});
+
+test('no shortfall: issues with no confirmation, down to exactly the free cash, and records none', async () => {
+  await keptMoneyExample({ cash: 6699.99 });
+  await saveDraft({ pot: 2500 }).expect(200);
+  expect((await issue()).body.shortfall).toBe(0.01);
+  await M.Bank().updateOne({ groupId: GROUP }, { balance: 6700 });
+  await issue().expect(201);
+  expect((await Th().findOne()).toObject().overLendConfirmed).toBeUndefined();
+  expect(await bank()).toBe(3100); // exactly the kept money remains
+});
+
+test('November: K9.87 short, and issues once that is confirmed', async () => {
+  await seed();
+  await M.Settings().updateOne({}, { 'policies.forcedBorrowing': 'threshold' });
+  await M.Bank().updateOne({ groupId: GROUP }, { balance: 150456.8 });
+  await M.GroupMember().deleteMany({ groupId: GROUP });
+  const borrowed = {
+    Chansa: 20000, Katongo: 13700, Uche: 6000, Idah: 50000, Sampa: 15000, Florence: 15000, Leocrisia: 30000, Veronique: 4000,
+    'Patricia Mwale': 4000, William: 20000, Mpanga: 60000, Oliver: 20000, Farai: 10000, Chilala: 20000, Brenda: 30000,
+    Edna: 5000, Naomi: 4000, Theresa: 15000, 'Patricia Ngandu': 50000, Aimee: 4000,
+  };
+  for (const [name, amount] of Object.entries(borrowed)) {
+    const m = await M.GroupMember().create({ ...(name === 'William' ? { _id: OFFICER_ID } : {}), groupId: GROUP, role: 'member', name });
+    await loanOf(m._id, amount);
+  }
+  await keptForLeaver(24666.67);
+  await saveDraft({ pot: 125790.13 }).expect(200);
+  const refused = await issue();
+  expect(refused.body).toMatchObject({ forcedTotal: 125800, cashAvailable: 125790.13, shortfall: 9.87 });
+  await issue(t, { confirmOverLend: 9.87 }).expect(201);
+  expect(await M.Loan().countDocuments({ forced: true })).toBe(15);
+  expect((await Th().findOne()).overLendConfirmed.amount).toBe(9.87);
+  expect(await bank()).toBeCloseTo(24656.8, 2);
 });

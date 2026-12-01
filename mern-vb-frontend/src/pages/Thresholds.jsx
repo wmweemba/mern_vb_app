@@ -9,6 +9,7 @@ import { formatK } from '../lib/memberCredit';
 import { exportThreshold } from '../lib/export';
 import {
   noteLinesTotal, retainedPayload, invalidRetained, summaryCards, issueConfirmText, forcedMembers, buildThresholdExport,
+  overLendOf, overLendText, overLendConfirmLabel, confirmedOverLendText,
 } from '../lib/threshold';
 
 const inputCls = 'h-12 w-full border border-border-default rounded-md px-3.5 text-sm text-text-primary bg-surface-card focus:border-brand-primary focus:outline-none transition-colors placeholder:text-text-muted disabled:opacity-60';
@@ -35,6 +36,8 @@ export default function Thresholds() {
   const [dirty, setDirty] = useState(false);
   const [busy, setBusy] = useState(false);
   const [confirming, setConfirming] = useState(false);
+  // The over-lend tick. Cleared whenever anything changes.
+  const [overLendTicked, setOverLendTicked] = useState(false);
   const [error, setError] = useState('');
 
   const issued = saved?.status === 'issued';
@@ -50,6 +53,7 @@ export default function Thresholds() {
       setExcluded(doc ? doc.members.filter(m => m.excluded).map(m => String(m.userId)) : []);
       setRetained(Object.fromEntries((doc?.members || []).filter(m => m.retainedAmount > 0).map(m => [String(m.userId), String(m.retainedAmount)])));
       setDirty(false);
+      setOverLendTicked(false);
     } catch (err) {
       // 404: the group has not turned forced borrowing on.
       if (err.response?.status === 404 || err.response?.status === 400) setOff(true);
@@ -64,6 +68,7 @@ export default function Thresholds() {
     if (!inputs || issued) return undefined;
     setCalc(null);
     setCalcError('');
+    setOverLendTicked(false);
     if (!(Number(pot) > 0)) return undefined;
     let cancelled = false;
     const timer = setTimeout(() => {
@@ -78,7 +83,7 @@ export default function Thresholds() {
   if (loadError) return <p className="py-4 text-sm text-status-overdue-text">{loadError}</p>;
   if (!inputs) return <p className="py-4 text-sm text-text-secondary">Loading…</p>;
 
-  const edit = (setter) => (value) => { setter(value); setDirty(true); setError(''); };
+  const edit = (setter) => (value) => { setter(value); setDirty(true); setError(''); setOverLendTicked(false); };
   const changePot = edit(setPot);
   const changeLines = edit(setNoteLines);
   const changeExcluded = edit(setExcluded);
@@ -90,7 +95,13 @@ export default function Thresholds() {
   const badKept = issued || !calc ? [] : invalidRetained(retained, calc);
   const keptTotal = issued ? saved.totals.retained : noteLinesTotal(Object.values(retainedPayload(retained, calc)).map(amount => ({ amount })));
   const canSave = !!calc && !badKept.length && !busy;
-  const canIssue = saved?.status === 'draft' && !dirty && !!calc && forcedMembers(saved).length > 0 && !busy;
+  const overLend = issued ? null : overLendOf(calc);
+  const cashNeeded = calc ? noteLinesTotal([{ amount: calc.totals.forced }, { amount: -keptTotal }]) : 0;
+  // No tick can pay out cash the bank does not hold.
+  const bankShort = !issued && calc?.bankBalance !== undefined && cashNeeded > calc.bankBalance + 0.005;
+  const savedAndCurrent = saved?.status === 'draft' && !dirty;
+  const canIssue = savedAndCurrent && !!calc && !bankShort && (!overLend || overLendTicked) && forcedMembers(saved).length > 0 && !busy;
+  const confirmedText = issued ? confirmedOverLendText(saved) : null;
 
   const lineRecords = () => noteLines.map(l => ({ label: l.label, amount: l.amount === '' ? 0 : Number(l.amount) }));
 
@@ -115,12 +126,22 @@ export default function Thresholds() {
     setBusy(true);
     setError('');
     try {
-      const { data } = await axios.post(`${API_BASE_URL}/threshold/issue`, { expectedUpdatedAt: saved.updatedAt });
+      const { data } = await axios.post(`${API_BASE_URL}/threshold/issue`, {
+        expectedUpdatedAt: saved.updatedAt, ...(overLend ? { confirmOverLend: overLend.shortfall } : {}),
+      });
       setSaved(data.threshold);
       toast.success('Forced loans issued');
       window.dispatchEvent(new Event('loanDataChanged'));
     } catch (err) {
       setError(errorText(err, 'Failed to issue forced loans'));
+      // The bank has moved since the page calculated: show the server's figures and
+      // ask for the tick again.
+      const body = err.response?.data;
+      if (body?.shortfall !== undefined) {
+        const { bankBalance, keptInBank, cashAvailable, shortfall } = body;
+        setCalc(current => current && { ...current, bankBalance, keptInBank, cashAvailable, shortfall });
+        setOverLendTicked(false);
+      }
     } finally {
       setBusy(false);
       setConfirming(false);
@@ -254,6 +275,28 @@ export default function Thresholds() {
         </p>
       )}
       {error && <p role="alert" className="text-sm text-status-overdue-text">{error}</p>}
+      {overLend && (
+        <div role="alert" className="bg-status-pending-bg text-status-pending-text rounded-md px-3 py-2 text-sm">
+          <p className="font-semibold">Over-lend of {formatK(overLend.shortfall)}</p>
+          <p className="mt-1">{overLendText(overLend)}</p>
+          <label className="flex items-start gap-2 mt-2 text-text-primary cursor-pointer">
+            <input type="checkbox" checked={overLendTicked} disabled={busy || bankShort}
+              onChange={(e) => setOverLendTicked(e.target.checked)}
+              className="h-4 w-4 mt-0.5 rounded border-border-default accent-brand-primary focus:ring-brand-primary" />
+            <span>{overLendConfirmLabel(overLend)}</span>
+          </label>
+        </div>
+      )}
+      {bankShort && (
+        <p role="alert" className="text-sm text-status-overdue-text">
+          These loans would pay out {formatK(cashNeeded)} but the bank balance is {formatK(calc.bankBalance)}, so they cannot be issued.
+        </p>
+      )}
+      {confirmedText && (
+        <p className="bg-status-pending-bg text-status-pending-text rounded-md px-3 py-2 text-sm">
+          {confirmedText}. It came out of money kept for members&apos; loans.
+        </p>
+      )}
 
       <div className="flex flex-wrap gap-3 justify-end">
         <button type="button" className={ghostBtn} disabled={!shown} onClick={() => download('excel')}>Export Excel</button>
@@ -265,13 +308,14 @@ export default function Thresholds() {
           </>
         )}
       </div>
-      {!issued && !canIssue && calc && <p className="text-xs text-text-secondary text-right">Save the draft before issuing forced loans.</p>}
+      {!issued && !savedAndCurrent && calc && <p className="text-xs text-text-secondary text-right">Save the draft before issuing forced loans.</p>}
 
       {confirming && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40">
           <div role="alertdialog" aria-label="Issue forced loans" className="bg-surface-card rounded-xl p-6 w-full max-w-[400px] mx-4">
             <h2 className="text-lg font-bold text-text-primary">Issue forced loans?</h2>
             <p className="text-sm text-text-secondary mt-2">{issueConfirmText(saved)}</p>
+            {overLend && <p className="text-sm text-status-pending-text mt-2">Includes a confirmed over-lend of {formatK(overLend.shortfall)} from money kept for members&apos; loans.</p>}
             <div className="mt-6 flex justify-end gap-3">
               <button type="button" className={ghostBtn} disabled={busy} onClick={() => setConfirming(false)}>Cancel</button>
               <button type="button" className={primaryBtn} disabled={busy} onClick={issue}>{busy ? 'Issuing…' : 'Issue loans'}</button>

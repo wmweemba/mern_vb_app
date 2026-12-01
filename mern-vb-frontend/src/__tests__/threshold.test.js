@@ -108,6 +108,80 @@ describe('Threshold page', () => {
     expect(screen.queryByText('Save draft')).toBeNull();
   });
 
+  const short = { bankBalance: 14500, keptInBank: 4500, cashAvailable: 10000, shortfall: 4100 };
+  const draft = { ...calc, status: 'draft', updatedAt: 'stamp', noteLines: [], totals: { ...calc.totals, retained: 0 } };
+  const tick = () => screen.getByLabelText("I confirm an over-lend of K4,100 that comes out of money kept for members' loans");
+  const issueButton = () => screen.getByText('Issue forced loans');
+  const openShort = async (cash = short) => {
+    axios.get.mockResolvedValue({ data: { ...inputs, ...cash, threshold: draft } });
+    axios.post.mockResolvedValue({ data: { ...calc, ...cash } });
+    axios.put.mockResolvedValue({ data: { threshold: draft } });
+    render(<Thresholds />);
+    await screen.findByText(/These forced loans total K14,100 but only K10,000 is free \(bank K14,500 less K4,500 kept in the bank for members' loans\)\. Over-lend K4,100\./);
+  };
+
+  it('Issue waits for the over-lend tick and sends the exact amount', async () => {
+    await openShort();
+    expect(issueButton()).toBeDisabled();
+    expect(screen.queryByText(/keep more/i)).toBeNull();
+    fireEvent.click(tick());
+    expect(issueButton()).not.toBeDisabled();
+    fireEvent.click(issueButton());
+    axios.post.mockResolvedValueOnce({ data: { threshold: { ...draft, status: 'issued', members: [{ ...members[0], retainedAmount: 0 }], overLendConfirmed: { amount: 4100, by: 'u1', at: '2026-12-01T08:00:00Z' } } } });
+    fireEvent.click(screen.getByText('Issue loans'));
+    await screen.findByText(/Over-lend of K4,100 confirmed by Uche on 01\/12\/2026\./);
+    expect(axios.post).toHaveBeenLastCalledWith(expect.stringMatching(/threshold\/issue$/), { expectedUpdatedAt: 'stamp', confirmOverLend: 4100 });
+    fireEvent.click(screen.getByText('Export Excel'));
+    expect(exportThreshold.mock.calls.at(-1)[0].footer.at(-1)).toEqual({
+      label: "Over-lend of K4,100 confirmed by Uche on 01/12/2026, from money kept for members' loans", amount: 4100,
+    });
+  });
+
+  it('any change unticks: kept amounts, note lines and the pot, even when the figures come back the same', async () => {
+    await openShort();
+    for (const [label, value] of [['Kept in bank for Uche', '100'], ['Total available to lend (pot)', '14000']]) {
+      fireEvent.click(tick());
+      expect(tick()).toBeChecked();
+      fireEvent.change(screen.getByLabelText(label), { target: { value } });
+      await waitFor(() => expect(tick()).not.toBeChecked());
+      expect(issueButton()).toBeDisabled();
+    }
+    fireEvent.click(tick());
+    fireEvent.click(screen.getByText('Add a line'));
+    expect(tick()).not.toBeChecked();
+  });
+
+  it('a server refusal with a new figure shows it and needs a new tick', async () => {
+    await openShort();
+    fireEvent.click(tick());
+    fireEvent.click(issueButton());
+    axios.post.mockRejectedValueOnce({ response: { status: 409, data: { error: 'The over-lend is not what was confirmed.', bankBalance: 14400, keptInBank: 4500, cashAvailable: 9900, shortfall: 4200 } } });
+    fireEvent.click(screen.getByText('Issue loans'));
+    await screen.findByText('The over-lend is not what was confirmed.');
+    expect(screen.getByLabelText(/I confirm an over-lend of K4,200/)).not.toBeChecked();
+    expect(issueButton()).toBeDisabled();
+  });
+
+  it('with no shortfall there is no tick and nothing extra is sent; a bank too small cannot be ticked past', async () => {
+    axios.get.mockResolvedValue({ data: { ...inputs, threshold: draft } });
+    axios.post.mockResolvedValue({ data: { ...calc, bankBalance: 20000, keptInBank: 0, cashAvailable: 20000, shortfall: 0 } });
+    const view = render(<Thresholds />);
+    await waitFor(() => expect(issueButton()).not.toBeDisabled());
+    expect(screen.queryByLabelText(/I confirm an over-lend/)).toBeNull();
+    fireEvent.click(issueButton());
+    axios.post.mockResolvedValueOnce({ data: { threshold: draft } });
+    fireEvent.click(screen.getByText('Issue loans'));
+    await waitFor(() => expect(axios.post).toHaveBeenLastCalledWith(expect.stringMatching(/issue$/), { expectedUpdatedAt: 'stamp' }));
+    view.unmount();
+
+    await openShort();
+    axios.post.mockResolvedValue({ data: { ...calc, bankBalance: 9000, keptInBank: 0, cashAvailable: 9000, shortfall: 5100 } });
+    fireEvent.change(screen.getByLabelText('Total available to lend (pot)'), { target: { value: '14000' } });
+    await screen.findByText(/would pay out K14,100 but the bank balance is K9,000/);
+    expect(screen.getByLabelText(/I confirm an over-lend of K5,100/)).toBeDisabled();
+    expect(issueButton()).toBeDisabled();
+  });
+
   it('redirects when forced borrowing is off', async () => {
     axios.get.mockRejectedValue({ response: { status: 404 } });
     render(<Thresholds />);

@@ -21,6 +21,23 @@ export function invalidRetained(retained, calc) {
   });
 }
 
+// The server's cash figures when the forced loans are more than the free cash (kept
+// amounts included), otherwise null. The server calculates the shortfall.
+export const overLendOf = (calc) => (calc?.shortfall > 0.005 ? calc : null);
+
+export const overLendText = (c) => `These forced loans total ${formatK(c.totals.forced)} but only ${formatK(c.cashAvailable)} is free (bank ${formatK(c.bankBalance)} less ${formatK(c.keptInBank)} kept in the bank for members' loans). Over-lend ${formatK(c.shortfall)}.`;
+
+export const overLendConfirmLabel = (c) => `I confirm an over-lend of ${formatK(c.shortfall)} that comes out of money kept for members' loans`;
+
+// "Over-lend of K1,100 confirmed by Theresa on 01/12/2026", for the issued view and
+// exports; null when none was needed.
+export function confirmedOverLendText(threshold) {
+  const c = threshold?.overLendConfirmed;
+  if (!c) return null;
+  const who = threshold.members?.find(m => String(m.userId) === String(c.by))?.name;
+  return `Over-lend of ${formatK(c.amount)} confirmed${who ? ` by ${who}` : ''} on ${new Date(c.at).toLocaleDateString('en-GB', { timeZone: 'Africa/Lusaka' })}`;
+}
+
 export function summaryCards(calc) {
   return [
     { label: 'Exact threshold', value: formatK(calc.exactThreshold) },
@@ -93,5 +110,9 @@ export function buildThresholdExport({ calc, noteLines = [], cycleStartDate }) {
     { label: 'Balance for forced loans', amount: calc.pot },
     { label: 'Minimum loan amount', amount: calc.threshold },
   ];
+  const confirmedText = confirmedOverLendText(calc);
+  if (confirmedText) {
+    footer.push({ label: `${confirmedText}, from money kept for members' loans`, amount: calc.overLendConfirmed.amount });
+  }
   return { columns, rows, footer };
 }
