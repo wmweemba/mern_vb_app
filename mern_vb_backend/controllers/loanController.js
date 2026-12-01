@@ -276,16 +276,6 @@ const { logTransaction } = require('./transactionController');
 const { updateBankBalance } = require('./bankBalanceController');
 const { getSettings } = require('./groupSettingsController');
 const { resolveEntryDate } = require('../utils/cycleHelpers');
-const { Parser } = require('json2csv');
-const PdfPrinter = require('pdfmake');
-const fonts = {
-  Roboto: {
-    normal: 'node_modules/pdfmake/build/vfs_fonts.js',
-    bold: 'node_modules/pdfmake/build/vfs_fonts.js',
-    italics: 'node_modules/pdfmake/build/vfs_fonts.js',
-    bolditalics: 'node_modules/pdfmake/build/vfs_fonts.js',
-  },
-};
 
 // Update loan details (admin, loan_officer, treasurer only)
 exports.updateLoan = async (req, res) => {
@@ -692,93 +682,6 @@ exports.getLoansByUser = async (req, res) => {
     res.json(await withRetainedBalance(req.groupScope, loans));
   } catch (err) {
     res.status(500).json({ error: 'Failed to fetch loans' });
-  }
-};
-
-exports.exportLoansReport = async (req, res) => {
-  try {
-    const loans = await Loan.find({ ...req.groupScope, archived: { $ne: true } })
-      .populate('userId', 'name email');
-    const flatData = [];
-
-    loans.forEach(loan => {
-      loan.installments.forEach(installment => {
-        flatData.push({
-          Name: loan.userId.name,
-          Email: loan.userId.email,
-          LoanAmount: loan.amount,
-          DurationMonths: loan.durationMonths,
-          Month: installment.month,
-          Principal: installment.principal,
-          Interest: installment.interest,
-          TotalDue: installment.total,
-          Paid: installment.paid,
-          PaymentDate: installment.paymentDate || '',
-          LateInterest: installment.penalties.lateInterest,
-          OverdueFine: installment.penalties.overdueFine,
-          EarlyPaymentCharge: installment.penalties.earlyPaymentCharge
-        });
-      });
-    });
-
-    const parser = new Parser();
-    const csv = parser.parse(flatData);
-
-    res.header('Content-Type', 'text/csv');
-    res.attachment('loan_report.csv');
-    return res.send(csv);
-  } catch (err) {
-    res.status(500).json({ error: 'Failed to export report', details: err.message });
-  }
-};
-
-exports.exportLoansReportPDF = async (req, res) => {
-  try {
-    const loans = await Loan.find({ ...req.groupScope }).populate('userId', 'name email');
-    const flatData = [];
-    loans.forEach(loan => {
-      loan.installments.forEach(installment => {
-        flatData.push([
-          loan.userId.name,
-          loan.amount,
-          loan.durationMonths,
-          installment.month,
-          installment.principal,
-          installment.interest,
-          installment.total,
-          installment.paid ? 'Yes' : 'No',
-          installment.paymentDate ? installment.paymentDate.toISOString().split('T')[0] : ''
-        ]);
-      });
-    });
-    const printer = new PdfPrinter(fonts);
-    const docDefinition = {
-      content: [
-        { text: 'Loan Report', style: 'header', alignment: 'center', margin: [0, 0, 0, 10] },
-        {
-          table: {
-            headerRows: 1,
-            widths: ['*', '*', '*', '*', '*', '*', '*', '*', '*'],
-            body: [
-              ['Name', 'Loan Amount', 'Duration', 'Month', 'Principal', 'Interest', 'Total Due', 'Paid', 'Payment Date'],
-              ...flatData
-            ]
-          },
-          layout: 'lightHorizontalLines',
-        }
-      ],
-      styles: {
-        header: { fontSize: 16, bold: true }
-      },
-      defaultStyle: { font: 'Roboto', fontSize: 9 }
-    };
-    const pdfDoc = printer.createPdfKitDocument(docDefinition);
-    res.setHeader('Content-Type', 'application/pdf');
-    res.setHeader('Content-Disposition', 'attachment; filename="loan_report.pdf"');
-    pdfDoc.pipe(res);
-    pdfDoc.end();
-  } catch (err) {
-    res.status(500).json({ error: 'Failed to export PDF report', details: err.message });
   }
 };
 

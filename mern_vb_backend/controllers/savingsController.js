@@ -13,7 +13,6 @@ const {
   round2, assertCreditRole, parseCreditAmount, assertNoUnpaidFines, assertNothingOverdue,
   spendCredit, findUnreversedApplied, restoreApplied,
 } = require('../utils/memberCredit');
-const { Parser } = require('json2csv');
 
 // Optional free text kept with the entry. Returns '' when absent or blank.
 function parseNotes(input) {
@@ -390,34 +389,5 @@ exports.getDashboardStats = async (req, res) => {
     });
   } catch (err) {
     res.status(500).json({ error: 'Failed to fetch dashboard stats', details: err.message });
-  }
-};
-
-exports.exportSavingsReport = async (req, res) => {
-  try {
-    const savings = await Saving.find({ ...req.groupScope, archived: { $ne: true } })
-      .populate('userId', 'name email');
-    const data = savings.map(s => ({
-      Name: s.userId.name,
-      Email: s.userId.email,
-      Amount: s.amount,
-      Month: s.month,
-      Date: s.date,
-      Fine: s.fine,
-      InterestEarned: s.interestEarned
-    }));
-
-    const parser = new Parser();
-    const csv = parser.parse(data);
-
-    res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
-    res.setHeader('Pragma', 'no-cache');
-    res.setHeader('Expires', '0');
-    res.setHeader('Surrogate-Control', 'no-store');
-    res.header('Content-Type', 'text/csv');
-    res.attachment('savings_report.csv');
-    return res.send(csv);
-  } catch (err) {
-    res.status(500).json({ error: 'Failed to export savings report', details: err.message });
   }
 };

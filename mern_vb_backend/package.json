@@ -23,7 +23,6 @@
     "json2csv": "6.0.0-alpha.2",
     "jsonwebtoken": "^9.0.3",
     "mongoose": "^8.24.11",
-    "pdfmake": "^0.2.23",
     "resend": "^6.41.0",
     "svix": "^1.99.1"
   },
