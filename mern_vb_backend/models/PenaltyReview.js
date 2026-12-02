@@ -7,7 +7,7 @@ const { Schema } = mongoose;
 const lineSchema = new Schema({
   memberId: { type: Schema.Types.ObjectId, ref: 'GroupMember', required: true },
   username: { type: String, required: true },
-  kind: { type: String, enum: ['late_savings', 'missed_savings', 'late_instalment', 'missed_instalment', 'schedule_overrun'], required: true },
+  kind: { type: String, enum: ['late_savings', 'missed_savings', 'late_instalment', 'missed_instalment', 'schedule_overrun', 'arrears_interest'], required: true },
   loanId: { type: Schema.Types.ObjectId, ref: 'Loan', default: null },
   installmentMonth: { type: Number, default: null },
   basis: {
@@ -16,6 +16,14 @@ const lineSchema = new Schema({
     paidByCutoff: { type: Number, default: 0 },
     lastArrival: { type: Date, default: null },
     timeUnknown: { type: Boolean, default: false },
+    // arrears_interest lines only (Phase E): the figures behind the add-on.
+    principalTotal: { type: Number },
+    interestToDate: { type: Number },
+    paidTotal: { type: Number },
+    olderUnpaidPenalties: { type: Number },
+    base: { type: Number },
+    formulaInterest: { type: Number },
+    scheduledInterest: { type: Number },
   },
   proposedAmount: { type: Number, required: true },
   decision: { type: String, enum: ['pending', 'approved', 'edited', 'waived'], default: 'pending' },
@@ -25,6 +33,8 @@ const lineSchema = new Schema({
   decidedBy: { type: Schema.Types.ObjectId, ref: 'GroupMember' },
   decidedAt: { type: Date },
   fineId: { type: Schema.Types.ObjectId, ref: 'Fine' },
+  // arrears_interest lines write no Fine: they add interest to this instalment instead.
+  appliedTo: { loanId: { type: Schema.Types.ObjectId, ref: 'Loan' }, installmentMonth: { type: Number } },
 });
 
 const penaltyReviewSchema = new Schema({

@@ -132,7 +132,10 @@ function loanLines(loan, meetingYmd, meetingMonth, times, rules, alreadyCharged)
   const insts = loan.installments || [];
   const inst = insts.find(i => loanMonth + i.month === meetingMonth);
   if (inst) {
-    const l = instalmentLine(inst.total, instalmentPayments(inst), meetingYmd, times, rules);
+    // The penalty base is the printed schedule: an arrears-interest add-on (stored in
+    // penalties.lateInterest) is not penalised again (plan Phase E 3.2).
+    const printed = round2((inst.total || 0) - (inst.penalties?.lateInterest || 0));
+    const l = instalmentLine(printed, instalmentPayments(inst), meetingYmd, times, rules);
     if (l) lines.push({ ...l, loanId: loan._id, installmentMonth: inst.month });
   }
   const last = insts.reduce((m, i) => (i.month > m ? i.month : m), 0);

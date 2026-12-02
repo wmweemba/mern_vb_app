@@ -277,6 +277,7 @@ const { logTransaction } = require('./transactionController');
 const { updateBankBalance } = require('./bankBalanceController');
 const { getSettings } = require('./groupSettingsController');
 const { resolveEntryDate } = require('../utils/cycleHelpers');
+const { termForAmount } = require('../utils/loanTerm');
 const { sendServerError } = require('../utils/sendServerError');
 
 // Update loan details (admin, loan_officer, treasurer only)
@@ -331,6 +332,16 @@ exports.updateLoan = async (req, res) => {
 
       if (hasPartPayment && updates.durationMonths !== undefined && Number(updates.durationMonths) !== loan.durationMonths) {
         throw fail(400, 'Cannot edit durationMonths while an instalment is part paid. Reverse the part payment first.');
+      }
+
+      // Arrears-interest add-ons were decided at a meeting; rebuilding the schedule would
+      // silently drop them (Phase E 3.4).
+      if (loan.installments.some(inst => (inst.penalties?.lateInterest || 0) > 0)) {
+        for (const field of ['amount', 'durationMonths', 'interestRate']) {
+          if (updates[field] !== undefined && updates[field] !== loan[field]) {
+            throw fail(400, `Cannot edit ${field}: this loan has interest added by a penalty review, and a new schedule would drop it.`);
+          }
+        }
       }
 
       if (repaymentsStarted) {
@@ -472,7 +483,8 @@ exports.createLoan = async (req, res) => {
     const loanCreatedAt = await resolveEntryDate(req.groupId, createdAt);
     const settings = await getSettings(req.groupId);
 
-    const duration = customDuration ? Number(customDuration) : settings.defaultLoanDuration;
+    // An officer's duration wins; otherwise the group's term table, else the default.
+    const duration = customDuration ? Number(customDuration) : termForAmount(amount, settings);
     const appliedInterestRate = customRate !== undefined ? Number(customRate) : settings.interestRate;
 
     const accrualKey = resolveLoanAccrualKey(settings);
