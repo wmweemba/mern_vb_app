@@ -167,7 +167,7 @@ New model `PenaltyReview { groupId, cycleNumber, meetingDate, status: draft|appl
 ## 5. The walkthrough for Uche and Theresa
 
 1. Open Members, Savings and Loans and tick them against the sheet.
-2. Run the November **penalty review**, compare each line with what the group actually charged (for example Patricia Mwale's K200 + K360), approve, waive or edit, then apply.
+2. Run the November **penalty review**, compare each line with what the group actually charged (for example Patricia Mwale's K200 + K360), approve, waive or edit, then apply. Edna's two lines (William, 2 Dec): late savings K200 **approved**; late instalment K200 **waived** (reason: "waived at the meeting"). Her instalment still counts as late for the record; only the fine is waived. Patricia Mwale's K500 is edited to K200.
 3. Open **Threshold**, enter the pot 125,790.13, and check for K20,100 and the 15 forced loans; export and compare with the Loan Summary sheet.
 4. **Issue forced loans**, then check December's schedule and interest for a forced member.
 5. Reset, and the next accountant does the same.

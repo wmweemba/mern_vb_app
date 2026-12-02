@@ -159,6 +159,8 @@ async function main() {
   const sheetNov = new Set(plan.expectedNovemberPenalties.map((e) => `${e.member}|${e.kind}`));
   console.log('\nProposals with no sheet figure to compare (William reviews these in the walkthrough):');
   for (const l of lines) if (!sheetNov.has(`${l.username}|${l.kind}`)) console.log(`   ${l.username.padEnd(22)} ${l.kind.padEnd(18)} ${money(l.proposedAmount)}`);
+  const edna = lines.filter((l) => l.username === 'Edna Mangani');
+  rows.push({ member: 'Edna Mangani', check: 'november review lines', app: edna.length, sheet: 2, status: edna.some((l) => l.kind === 'late_savings') && edna.some((l) => l.kind === 'late_instalment') ? 'explained' : 'UNEXPLAINED', reason: 'William 2 Dec: late savings K200 approved, late instalment K200 waived at the meeting (walkthrough step 2). The instalment still counts as late.' });
   const idahLines = lines.filter((l) => l.username === 'Idah Nambeya');
   const idahApp = r2(idahLines.filter((l) => l.kind === 'missed_instalment').reduce((s, l) => s + l.proposedAmount, 0));
   add('Idah Nambeya', 'november penalty (review preview)', idahApp, 1600);
