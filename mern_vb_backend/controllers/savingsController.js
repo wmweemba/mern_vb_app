@@ -9,6 +9,7 @@ const { getSettings } = require('./groupSettingsController');
 const { resolveEntryDate } = require('../utils/cycleHelpers');
 const { parseReceivedAt } = require('../utils/receivedAt');
 const { lockMember } = require('../utils/memberGuard');
+const { sendServerError } = require('../utils/sendServerError');
 const {
   round2, assertCreditRole, parseCreditAmount, assertNoUnpaidFines, assertNothingOverdue,
   spendCredit, findUnreversedApplied, restoreApplied,
@@ -112,7 +113,8 @@ exports.createSaving = async (req, res) => {
     }
     res.status(201).json(saving);
   } catch (err) {
-    res.status(err.status || 500).json({ error: err.status ? err.message : 'Failed to save contribution', details: err.message });
+    if (err.status) return res.status(err.status).json({ error: err.message, details: err.message });
+    sendServerError(res, err, 'Failed to save contribution');
   }
 };
 
@@ -269,7 +271,8 @@ exports.updateSaving = async (req, res) => {
     const populatedSaving = await Saving.findById(result).populate('userId', 'name email');
     res.json({ message: 'Savings updated successfully', saving: populatedSaving });
   } catch (err) {
-    res.status(err.status || 500).json({ error: err.status ? err.message : 'Failed to update savings', details: err.message });
+    if (err.status) return res.status(err.status).json({ error: err.message, details: err.message });
+    sendServerError(res, err, 'Failed to update savings');
   } finally {
     await session.endSession();
   }
@@ -330,8 +333,8 @@ exports.reverseSaving = async (req, res) => {
     // race the write and see stale (pre-reversal) balances.
     res.json({ message: 'Savings entry reversed successfully', saving });
   } catch (err) {
-    const status = err.status || 500;
-    res.status(status).json({ error: err.message || 'Failed to reverse savings entry', details: err.message });
+    if (err.status) return res.status(err.status).json({ error: err.message, details: err.message });
+    sendServerError(res, err, 'Failed to reverse savings entry');
   } finally {
     await session.endSession();
   }
@@ -388,6 +391,6 @@ exports.getDashboardStats = async (req, res) => {
       totalInterestLoans
     });
   } catch (err) {
-    res.status(500).json({ error: 'Failed to fetch dashboard stats', details: err.message });
+    sendServerError(res, err, 'Failed to fetch dashboard stats');
   }
 };

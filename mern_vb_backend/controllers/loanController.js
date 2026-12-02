@@ -113,7 +113,8 @@ exports.reverseInstallmentPayment = async (req, res) => {
       ...(result.overpaymentKept ? { overpaymentKept: result.overpaymentKept } : {}),
     });
   } catch (err) {
-    res.status(err.status || 500).json({ error: err.status ? err.message : 'Failed to reverse payment', details: err.message });
+    if (err.status) return res.status(err.status).json({ error: err.message, details: err.message });
+    sendServerError(res, err, 'Failed to reverse payment');
   } finally {
     await session.endSession();
   }
@@ -251,8 +252,8 @@ exports.reverseRevolvingPayment = async (req, res) => {
 
     res.json(result);
   } catch (err) {
-    const status = err.status || 500;
-    res.status(status).json({ error: err.message || 'Failed to reverse payment', details: err.message });
+    if (err.status) return res.status(err.status).json({ error: err.message, details: err.message });
+    sendServerError(res, err, 'Failed to reverse payment');
   } finally {
     await session.endSession();
   }
@@ -276,6 +277,7 @@ const { logTransaction } = require('./transactionController');
 const { updateBankBalance } = require('./bankBalanceController');
 const { getSettings } = require('./groupSettingsController');
 const { resolveEntryDate } = require('../utils/cycleHelpers');
+const { sendServerError } = require('../utils/sendServerError');
 
 // Update loan details (admin, loan_officer, treasurer only)
 exports.updateLoan = async (req, res) => {
@@ -437,7 +439,8 @@ exports.updateLoan = async (req, res) => {
     });
     res.json({ message: 'Loan updated successfully', loan: result });
   } catch (err) {
-    res.status(err.status || 500).json({ error: err.status ? err.message : 'Failed to update loan', details: err.message });
+    if (err.status) return res.status(err.status).json({ error: err.message, details: err.message });
+    sendServerError(res, err, 'Failed to update loan');
   } finally {
     await session.endSession();
   }
@@ -562,7 +565,8 @@ exports.createLoan = async (req, res) => {
     }
     res.status(201).json(loan);
   } catch (err) {
-    res.status(err.status || 500).json({ error: err.status ? err.message : 'Failed to create loan', details: err.message });
+    if (err.status) return res.status(err.status).json({ error: err.message, details: err.message });
+    sendServerError(res, err, 'Failed to create loan');
   }
 };
 
@@ -657,8 +661,8 @@ exports.deleteLoan = async (req, res) => {
     // Respond only after the commit has landed.
     res.json({ message: `Loan deleted successfully. K${restored} restored to bank balance.` });
   } catch (err) {
-    const status = err.status || 500;
-    res.status(status).json({ error: err.message || 'Failed to delete loan', details: err.message });
+    if (err.status) return res.status(err.status).json({ error: err.message, details: err.message });
+    sendServerError(res, err, 'Failed to delete loan');
   } finally {
     await session.endSession();
   }
@@ -760,7 +764,7 @@ exports.previewMonthEndInterest = async (req, res) => {
       loans: rows,
     });
   } catch (err) {
-    res.status(500).json({ error: 'Failed to preview month-end interest', details: err.message });
+    sendServerError(res, err, 'Failed to preview month-end interest');
   }
 };
 
@@ -808,7 +812,7 @@ exports.runMonthEndInterest = async (req, res) => {
 
     res.json({ message: 'Month-end interest run complete', ...summary });
   } catch (err) {
-    res.status(500).json({ error: 'Failed to run month-end interest', details: err.message });
+    sendServerError(res, err, 'Failed to run month-end interest');
   } finally {
     await session.endSession();
   }

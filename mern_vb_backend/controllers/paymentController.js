@@ -8,6 +8,7 @@ const Loan = require('../models/Loans');
 const mongoose = require('mongoose');
 const { parseReceivedAt } = require('../utils/receivedAt');
 const { lockMember } = require('../utils/memberGuard');
+const { sendServerError } = require('../utils/sendServerError');
 const {
   EPS, round2, assertCreditRole, parseCreditAmount, parseRetainedAmount, assertNoUnpaidFines,
   getRetainedBalance, spendCredit, addCreditRow, restoreApplied,
@@ -323,12 +324,7 @@ exports.repayment = async (req, res) => {
     if (err.status) {
       return res.status(err.status).json({ error: err.message, ...(err.extra || {}) });
     }
-    res.status(500).json({
-      error: 'Failed to process loan payment',
-      details: err.message,
-      username,
-      amount
-    });
+    sendServerError(res, err, 'Failed to process loan payment');
   } finally {
     if (session) await session.endSession();
   }
@@ -363,7 +359,7 @@ exports.payout = async (req, res) => {
     }
     res.json({ message: 'Payout recorded', amount: paymentAmount });
   } catch (err) {
-    res.status(500).json({ error: 'Failed to record payout', details: err.message });
+    sendServerError(res, err, 'Failed to record payout');
   }
 };
 
@@ -382,7 +378,7 @@ exports.fine = async (req, res) => {
     });
     res.json({ message: 'Fine/Penalty issued', fine });
   } catch (err) {
-    res.status(500).json({ error: 'Failed to issue fine/penalty', details: err.message });
+    sendServerError(res, err, 'Failed to issue fine/penalty');
   }
 };
 
@@ -449,7 +445,8 @@ exports.payFine = async (req, res) => {
     }
     res.json({ message: 'Fine paid successfully', fine });
   } catch (err) {
-    res.status(err.status || 500).json({ error: err.status ? err.message : 'Failed to pay fine', details: err.message });
+    if (err.status) return res.status(err.status).json({ error: err.message, details: err.message });
+    sendServerError(res, err, 'Failed to pay fine');
   }
 };
 
@@ -485,7 +482,7 @@ exports.getAllFines = async (req, res) => {
       .sort({ issuedAt: -1 });
     res.json(fines);
   } catch (err) {
-    res.status(500).json({ error: 'Failed to fetch fines', details: err.message });
+    sendServerError(res, err, 'Failed to fetch fines');
   }
 };
 
@@ -503,7 +500,7 @@ exports.editFine = async (req, res) => {
     await fine.save();
     res.json({ message: 'Fine updated successfully', fine });
   } catch (err) {
-    res.status(500).json({ error: 'Failed to update fine', details: err.message });
+    sendServerError(res, err, 'Failed to update fine');
   }
 };
 
@@ -554,8 +551,8 @@ exports.voidFine = async (req, res) => {
     // After the commit, so a client that re-reads straight away sees the change.
     res.json({ message: 'Fine voided successfully', fine });
   } catch (err) {
-    const status = err.status || 500;
-    res.status(status).json({ error: err.message || 'Failed to void fine', details: err.message });
+    if (err.status) return res.status(err.status).json({ error: err.message, details: err.message });
+    sendServerError(res, err, 'Failed to void fine');
   } finally {
     await session.endSession();
   }
@@ -578,8 +575,8 @@ exports.deleteFine = async (req, res) => {
     });
     res.json({ message: 'Fine deleted successfully' });
   } catch (err) {
-    const status = err.status || 500;
-    res.status(status).json({ error: err.message || 'Failed to delete fine', details: err.message });
+    if (err.status) return res.status(err.status).json({ error: err.message, details: err.message });
+    sendServerError(res, err, 'Failed to delete fine');
   } finally {
     await session.endSession();
   }

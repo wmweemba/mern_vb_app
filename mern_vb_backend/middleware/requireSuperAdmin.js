@@ -1,5 +1,6 @@
 const SuperAdmin = require('../models/SuperAdmin');
 const { getAuth } = require('@clerk/express');
+const { sendServerError } = require('../utils/sendServerError');
 
 async function requireSuperAdmin(req, res, next) {
   try {
@@ -13,7 +14,7 @@ async function requireSuperAdmin(req, res, next) {
     req.isSuperAdmin = true;
     next();
   } catch (err) {
-    res.status(500).json({ error: 'Failed to verify super admin', details: err.message });
+    sendServerError(res, err, 'Failed to verify super admin');
   }
 }
 

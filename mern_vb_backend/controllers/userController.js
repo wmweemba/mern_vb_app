@@ -1,4 +1,5 @@
 const GroupMember = require('../models/GroupMember');
+const { sendServerError } = require('../utils/sendServerError');
 
 exports.getUsers = async (req, res) => {
   try {
@@ -45,7 +46,7 @@ exports.updateUser = async (req, res) => {
     await member.save();
     res.json({ message: 'Member updated successfully' });
   } catch (err) {
-    res.status(500).json({ error: 'Failed to update member', details: err.message });
+    sendServerError(res, err, 'Failed to update member');
   }
 };
 
@@ -69,6 +70,6 @@ exports.updateMyEmail = async (req, res) => {
     await req.member.save();
     res.json({ message: 'Email updated successfully', email });
   } catch (err) {
-    res.status(500).json({ error: 'Failed to update email', details: err.message });
+    sendServerError(res, err, 'Failed to update email');
   }
 };

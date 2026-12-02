@@ -1,6 +1,7 @@
 const BankBalance = require('../models/BankBalance');
 const Transaction = require('../models/Transaction');
 const Fine = require('../models/Fine');
+const { sendServerError } = require('../utils/sendServerError');
 
 // Get current bank balance
 exports.getBankBalance = async (req, res) => {
@@ -11,7 +12,7 @@ exports.getBankBalance = async (req, res) => {
     }
     res.json({ balance: doc.balance });
   } catch (err) {
-    res.status(500).json({ error: 'Failed to fetch bank balance', details: err.message });
+    sendServerError(res, err, 'Failed to fetch bank balance');
   }
 };
 
@@ -29,7 +30,7 @@ exports.setBankBalance = async (req, res) => {
     }
     res.json({ balance: doc.balance });
   } catch (err) {
-    res.status(500).json({ error: 'Failed to set bank balance', details: err.message });
+    sendServerError(res, err, 'Failed to set bank balance');
   }
 };
 
@@ -56,6 +57,6 @@ exports.getTotalFines = async (req, res) => {
     const totalFines = result[0]?.totalFines || 0;
     res.json({ totalFines });
   } catch (err) {
-    res.status(500).json({ error: 'Failed to fetch total fines', details: err.message });
+    sendServerError(res, err, 'Failed to fetch total fines');
   }
 };

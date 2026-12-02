@@ -6,6 +6,7 @@ const GroupMember = require('../models/GroupMember');
 const Group = require('../models/Group');
 const PendingInvite = require('../models/PendingInvite');
 const { getMemberLimitStatus } = require('../utils/planLimits');
+const { sendServerError } = require('../utils/sendServerError');
 
 const INVITE_SECRET = process.env.INVITE_JWT_SECRET;
 const FRONTEND_URL = process.env.FRONTEND_URL || 'https://chama360.nxhub.online';
@@ -71,7 +72,7 @@ exports.createInvite = async (req, res) => {
     invitedBy: req.memberId.toString(),
     name,
   };
-  const token = jwt.sign(payload, INVITE_SECRET, { expiresIn: '48h' });
+  const token = jwt.sign(payload, INVITE_SECRET, { algorithm: 'HS256', expiresIn: '48h' });
 
   await InviteToken.create({
     token,
@@ -102,7 +103,7 @@ exports.acceptInvite = async (req, res) => {
 
   let payload;
   try {
-    payload = jwt.verify(inviteToken, INVITE_SECRET);
+    payload = jwt.verify(inviteToken, INVITE_SECRET, { algorithms: ['HS256'] });
   } catch (err) {
     return res.status(400).json({ error: 'Invalid or expired invite token' });
   }
@@ -268,7 +269,7 @@ exports.inviteByEmail = async (req, res) => {
       invitedBy: req.memberId.toString(),
       name,
     };
-    const inviteToken = jwt.sign(invitePayload, INVITE_SECRET, { expiresIn: '7d' });
+    const inviteToken = jwt.sign(invitePayload, INVITE_SECRET, { algorithm: 'HS256', expiresIn: '7d' });
     await InviteToken.create({
       token: inviteToken,
       groupId: req.groupId,
@@ -318,7 +319,7 @@ exports.inviteByEmail = async (req, res) => {
     if (err.code === 11000) {
       return res.status(409).json({ error: 'An invite is already pending for this email' });
     }
-    res.status(500).json({ error: 'Failed to send invite', details: err.message });
+    sendServerError(res, err, 'Failed to send invite');
   }
 };
 
@@ -330,7 +331,7 @@ exports.getPendingInvites = async (req, res) => {
     const invites = await PendingInvite.find({ groupId: req.groupId }).sort({ createdAt: -1 });
     res.json(invites);
   } catch (err) {
-    res.status(500).json({ error: 'Failed to fetch pending invites', details: err.message });
+    sendServerError(res, err, 'Failed to fetch pending invites');
   }
 };
 
@@ -366,6 +367,7 @@ exports.resendInvite = async (req, res) => {
       name: invite.name,
     };
     const inviteToken = jwt.sign(invitePayload, INVITE_SECRET, {
+      algorithm: 'HS256',
       expiresIn: Math.max(1, Math.round((invite.expiresAt.getTime() - Date.now()) / 1000)),
     });
     await InviteToken.create({
@@ -405,7 +407,7 @@ exports.resendInvite = async (req, res) => {
 
     res.status(200).json({ message: `Invite resent to ${invite.email}` });
   } catch (err) {
-    res.status(500).json({ error: 'Failed to resend invite', details: err.message });
+    sendServerError(res, err, 'Failed to resend invite');
   }
 };
 
@@ -423,6 +425,6 @@ exports.cancelInvite = async (req, res) => {
 
     res.status(200).json({ message: `Invite to ${invite.email} cancelled` });
   } catch (err) {
-    res.status(500).json({ error: 'Failed to cancel invite', details: err.message });
+    sendServerError(res, err, 'Failed to cancel invite');
   }
 };

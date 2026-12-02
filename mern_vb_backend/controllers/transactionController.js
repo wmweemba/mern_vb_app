@@ -1,6 +1,7 @@
 const mongoose = require('mongoose');
 const GroupMember = require('../models/GroupMember');
 const Transaction = require('../models/Transaction');
+const { sendServerError } = require('../utils/sendServerError');
 
 exports.getAllTransactions = async (req, res) => {
   try {
@@ -9,7 +10,7 @@ exports.getAllTransactions = async (req, res) => {
       .sort({ createdAt: -1 });
     res.json(transactions);
   } catch (err) {
-    res.status(500).json({ error: 'Failed to retrieve transactions', details: err.message });
+    sendServerError(res, err, 'Failed to retrieve transactions');
   }
 };
 
@@ -25,7 +26,7 @@ exports.getTransactionsByUser = async (req, res) => {
     }).sort({ createdAt: -1 });
     res.json(transactions);
   } catch (err) {
-    res.status(500).json({ error: 'Failed to retrieve user transactions', details: err.message });
+    sendServerError(res, err, 'Failed to retrieve user transactions');
   }
 };
 

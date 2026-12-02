@@ -11,11 +11,14 @@ const {
   assertNoUnpaidFines, findOverdueInstalments, addCreditRow,
 } = require('../utils/memberCredit');
 const Loan = require('../models/Loans');
+const { sendServerError } = require('../utils/sendServerError');
 
 const OFFICERS = ['admin', 'treasurer', 'loan_officer'];
 const fail = (status, message) => Object.assign(new Error(message), { status });
-const sendError = (res, err, fallback) => res.status(err.status || 500)
-  .json({ error: err.status ? err.message : fallback, details: err.message });
+const sendError = (res, err, fallback) => {
+  if (!err.status) return sendServerError(res, err, fallback);
+  return res.status(err.status).json({ error: err.message, details: err.message });
+};
 
 async function inTransaction(work) {
   const session = await mongoose.startSession();

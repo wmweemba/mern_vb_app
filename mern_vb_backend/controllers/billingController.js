@@ -3,6 +3,7 @@ const Group = require('../models/Group');
 const GroupMember = require('../models/GroupMember');
 const { getAuth } = require('@clerk/express');
 const PLANS = require('../config/plans');
+const { sendServerError } = require('../utils/sendServerError');
 
 exports.listPlans = (req, res) => res.json(PLANS);
 
@@ -64,6 +65,6 @@ exports.requestUpgrade = async (req, res) => {
 
     res.status(200).json({ success: true });
   } catch (err) {
-    res.status(500).json({ error: 'Failed to process upgrade request', details: err.message });
+    sendServerError(res, err, 'Failed to process upgrade request');
   }
 };

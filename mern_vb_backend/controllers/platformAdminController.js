@@ -3,6 +3,7 @@ const Group = require('../models/Group');
 const GroupMember = require('../models/GroupMember');
 const AdminAuditLog = require('../models/AdminAuditLog');
 const PLANS = require('../config/plans');
+const { sendServerError } = require('../utils/sendServerError');
 
 // GET /api/admin/overview
 exports.overview = async (req, res) => {
@@ -53,7 +54,7 @@ exports.testEmail = async (req, res) => {
   });
 
   if (error) {
-    return res.status(500).json({ error: error.message, resendError: error, config });
+    return sendServerError(res, error, 'Email send failed (see server log)');
   }
   res.json({ success: true, emailId: data.id, config });
 };

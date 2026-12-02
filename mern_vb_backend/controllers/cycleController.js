@@ -14,6 +14,7 @@ const Cycle = require('../models/Cycle');
 const MemberCredit = require('../models/MemberCredit');
 const { RETAINED, listRetainedWithLoans } = require('../utils/memberCredit');
 const { openCycle } = require('../utils/cycleHelpers');
+const { sendServerError } = require('../utils/sendServerError');
 
 // Begin new cycle - Reset all balances and generate backup reports
 exports.beginNewCycle = async (req, res) => {
@@ -83,10 +84,10 @@ exports.beginNewCycle = async (req, res) => {
     if (error.creditHolders) {
       return res.status(409).json({ error: error.message, details: error.message, members: error.creditHolders });
     }
-    res.status(error.status || 500).json({
-      error: 'Failed to begin new cycle',
-      details: error.message
-    });
+    if (error.status) {
+      return res.status(error.status).json({ error: 'Failed to begin new cycle', details: error.message });
+    }
+    sendServerError(res, error, 'Failed to begin new cycle');
   } finally {
     session.endSession();
   }
@@ -371,10 +372,7 @@ exports.getHistoricalReports = async (req, res) => {
     return res.send(csv);
 
   } catch (error) {
-    res.status(500).json({
-      error: 'Failed to generate historical report',
-      details: error.message
-    });
+    sendServerError(res, error, 'Failed to generate historical report');
   }
 };
 
@@ -423,10 +421,7 @@ exports.getAvailableCycles = async (req, res) => {
     });
 
   } catch (error) {
-    res.status(500).json({
-      error: 'Failed to get available cycles',
-      details: error.message
-    });
+    sendServerError(res, error, 'Failed to get available cycles');
   }
 };
 
@@ -442,6 +437,6 @@ exports.getCurrentCycle = async (req, res) => {
     }
     res.json(cycle);
   } catch (error) {
-    res.status(500).json({ error: 'Failed to fetch current cycle', details: error.message });
+    sendServerError(res, error, 'Failed to fetch current cycle');
   }
 };

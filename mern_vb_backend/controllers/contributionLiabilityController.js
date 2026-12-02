@@ -6,6 +6,7 @@
 const GroupMember = require('../models/GroupMember');
 const ContributionType = require('../models/ContributionType');
 const Contribution = require('../models/Contribution');
+const { sendServerError } = require('../utils/sendServerError');
 
 function round2(n) {
   return +Number(n).toFixed(2);
@@ -61,7 +62,7 @@ exports.getContributionLiabilityReport = async (req, res) => {
     const types = await buildReport(req);
     res.json({ types });
   } catch (err) {
-    res.status(500).json({ error: 'Failed to build contribution liability report', details: err.message });
+    sendServerError(res, err, 'Failed to build contribution liability report');
   }
 };
 
@@ -77,6 +78,6 @@ exports.getMyContributionLiability = async (req, res) => {
     }));
     res.json({ rows });
   } catch (err) {
-    res.status(500).json({ error: 'Failed to load contribution liability', details: err.message });
+    sendServerError(res, err, 'Failed to load contribution liability');
   }
 };

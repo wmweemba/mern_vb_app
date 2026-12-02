@@ -9,6 +9,7 @@ const PLANS = require('../config/plans');
 const { normalizeZambianMsisdn, maskMsisdn } = require('../utils/msisdn');
 const { initiateCollection, classifyFailureReason } = require('../utils/lipilaClient');
 const { reconcileAttempt } = require('../utils/subscriptionCollection');
+const { sendServerError } = require('../utils/sendServerError');
 
 const ATTEMPT_RESUME_WINDOW_MS = 90 * 1000;
 const THROTTLE_WINDOW_MS = 60 * 60 * 1000;
@@ -286,7 +287,7 @@ exports.initiate = async (req, res) => {
     });
   } catch (err) {
     console.error('Lipila initiate failed', err.message);
-    return res.status(500).json({ error: 'Failed to initiate payment', details: err.message });
+    return sendServerError(res, err, 'Failed to initiate payment');
   }
 };
 
@@ -329,7 +330,7 @@ exports.getAttempt = async (req, res) => {
     });
   } catch (err) {
     console.error('Lipila getAttempt failed', err.message);
-    return res.status(500).json({ error: 'Failed to load attempt', details: err.message });
+    return sendServerError(res, err, 'Failed to load attempt');
   }
 };
 
@@ -401,7 +402,7 @@ exports.getLatest = async (req, res) => {
     });
   } catch (err) {
     console.error('Lipila getLatest failed', err.message);
-    return res.status(500).json({ error: 'Failed to load latest attempt', details: err.message });
+    return sendServerError(res, err, 'Failed to load latest attempt');
   }
 };
 
@@ -429,6 +430,6 @@ exports.getHistory = async (req, res) => {
     });
   } catch (err) {
     console.error('Lipila getHistory failed', err.message);
-    return res.status(500).json({ error: 'Failed to load payment history', details: err.message });
+    return sendServerError(res, err, 'Failed to load payment history');
   }
 };

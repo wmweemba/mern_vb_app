@@ -5,6 +5,7 @@ const { logAdminAction } = require('../utils/auditLog');
 const PLANS = require('../config/plans');
 const { extendGroupSubscription } = require('../utils/subscription');
 const { maskMsisdn } = require('../utils/msisdn');
+const { sendServerError } = require('../utils/sendServerError');
 
 // GET /api/admin/billing/plans
 exports.listPlans = (req, res) => res.json(PLANS);
@@ -73,7 +74,7 @@ exports.listPayments = async (req, res) => {
 
     res.json({ data });
   } catch (err) {
-    res.status(500).json({ error: 'Failed to load payments', details: err.message });
+    sendServerError(res, err, 'Failed to load payments');
   }
 };
 

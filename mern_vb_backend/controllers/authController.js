@@ -3,6 +3,7 @@ const GroupMember = require('../models/GroupMember');
 const Group = require('../models/Group');
 const SuperAdmin = require('../models/SuperAdmin');
 const { getMemberLimitStatus } = require('../utils/planLimits');
+const { sendServerError } = require('../utils/sendServerError');
 
 // Pure helper, exported for unit testing — mirrors middleware/checkTrial.js's
 // lapsed-paid rule: a group whose subscription has lapsed must never fall
@@ -62,6 +63,6 @@ exports.me = async (req, res) => {
       memberLimit: limitStatus?.plan.memberLimit ?? null,
     });
   } catch (err) {
-    res.status(500).json({ error: 'Failed to fetch membership', details: err.message });
+    sendServerError(res, err, 'Failed to fetch membership');
   }
 };

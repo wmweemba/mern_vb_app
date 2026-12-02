@@ -1,5 +1,6 @@
 const ContributionType = require('../models/ContributionType');
 const GroupFund = require('../models/GroupFund');
+const { sendServerError } = require('../utils/sendServerError');
 
 exports.createType = async (req, res) => {
   const { name, fundId, affectsMainBalance, countsTowardInterestObligation, targetAmountPerMember } = req.body;
@@ -24,7 +25,7 @@ exports.createType = async (req, res) => {
     if (err.code === 11000) {
       return res.status(409).json({ error: `A contribution type named "${name.trim()}" already exists` });
     }
-    res.status(500).json({ error: 'Failed to create contribution type', details: err.message });
+    sendServerError(res, err, 'Failed to create contribution type');
   }
 };
 
@@ -35,7 +36,7 @@ exports.listTypes = async (req, res) => {
     const types = await ContributionType.find(filter).sort({ createdAt: 1 });
     res.json(types);
   } catch (err) {
-    res.status(500).json({ error: 'Failed to list contribution types', details: err.message });
+    sendServerError(res, err, 'Failed to list contribution types');
   }
 };
 
@@ -74,7 +75,7 @@ exports.updateType = async (req, res) => {
     if (err.code === 11000) {
       return res.status(409).json({ error: 'A contribution type with that name already exists' });
     }
-    res.status(500).json({ error: 'Failed to update contribution type', details: err.message });
+    sendServerError(res, err, 'Failed to update contribution type');
   }
 };
 
