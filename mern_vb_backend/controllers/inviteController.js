@@ -72,7 +72,7 @@ exports.createInvite = async (req, res) => {
     invitedBy: req.memberId.toString(),
     name,
   };
-  const token = jwt.sign(payload, INVITE_SECRET, { expiresIn: '48h' });
+  const token = jwt.sign(payload, INVITE_SECRET, { algorithm: 'HS256', expiresIn: '48h' });
 
   await InviteToken.create({
     token,
@@ -103,7 +103,7 @@ exports.acceptInvite = async (req, res) => {
 
   let payload;
   try {
-    payload = jwt.verify(inviteToken, INVITE_SECRET);
+    payload = jwt.verify(inviteToken, INVITE_SECRET, { algorithms: ['HS256'] });
   } catch (err) {
     return res.status(400).json({ error: 'Invalid or expired invite token' });
   }
@@ -269,7 +269,7 @@ exports.inviteByEmail = async (req, res) => {
       invitedBy: req.memberId.toString(),
       name,
     };
-    const inviteToken = jwt.sign(invitePayload, INVITE_SECRET, { expiresIn: '7d' });
+    const inviteToken = jwt.sign(invitePayload, INVITE_SECRET, { algorithm: 'HS256', expiresIn: '7d' });
     await InviteToken.create({
       token: inviteToken,
       groupId: req.groupId,
@@ -367,6 +367,7 @@ exports.resendInvite = async (req, res) => {
       name: invite.name,
     };
     const inviteToken = jwt.sign(invitePayload, INVITE_SECRET, {
+      algorithm: 'HS256',
       expiresIn: Math.max(1, Math.round((invite.expiresAt.getTime() - Date.now()) / 1000)),
     });
     await InviteToken.create({
