@@ -214,3 +214,40 @@ export function exportThreshold({ groupName, subtitle, columns, rows, footer, fo
   });
   doc.save(reportFilename('forced-loans', groupName, 'pdf'));
 }
+
+// Penalty list for one meeting. columns/rows come from lib/penaltyReview.js; the last row
+// is the total.
+export function exportPenaltyReview({ groupName, subtitle, columns, rows, format }) {
+  const title = 'Penalty Review';
+  if (format === 'excel') {
+    const aoa = [columns.map(c => c.label), ...rows.map(r => columns.map(c => r[c.key] ?? ''))];
+    const wb = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(aoa), 'Penalties');
+    XLSX.writeFile(wb, reportFilename('penalty-review', groupName, 'xlsx'));
+    return;
+  }
+  const doc = new jsPDF({ orientation: 'landscape' });
+  doc.setFontSize(14);
+  doc.text(groupName || '', 14, 15);
+  doc.setFontSize(12);
+  doc.text(title, 14, 22);
+  doc.setFontSize(9);
+  doc.text([subtitle, `Generated ${formatReportDate(new Date())}`].filter(Boolean).join('  |  '), 14, 28);
+  const cell = (c, v) => (c.money && v !== '' && v !== undefined ? formatMoney(v) : (v ?? ''));
+  autoTable(doc, {
+    head: [columns.map(c => c.label)],
+    body: rows.map(r => columns.map(c => cell(c, r[c.key]))),
+    startY: 33,
+    rowPageBreak: 'avoid',
+    styles: { fontSize: 8 },
+    headStyles: { fillColor: [76, 175, 80] },
+    columnStyles: Object.fromEntries(columns.map((c, i) => [i, c.money ? { halign: 'right' } : {}])),
+    didParseCell: (data) => {
+      if (data.section === 'body' && data.row.index === rows.length - 1) {
+        data.cell.styles.fontStyle = 'bold';
+        data.cell.styles.fillColor = [220, 235, 220];
+      }
+    },
+  });
+  doc.save(reportFilename('penalty-review', groupName, 'pdf'));
+}

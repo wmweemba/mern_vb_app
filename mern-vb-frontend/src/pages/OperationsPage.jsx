@@ -1,4 +1,6 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
+import axios from 'axios';
+import { API_BASE_URL } from '../lib/utils';
 import { useNavigate } from 'react-router-dom';
 import {
   CreditCard,
@@ -11,6 +13,7 @@ import {
   PiggyBank,
   Coins,
   Wallet,
+  Gavel,
 } from 'lucide-react';
 import { useAuth } from '../store/auth';
 import ManagePaymentModal from '../components/ui/ManagePaymentModal';
@@ -39,6 +42,13 @@ export default function OperationsPage() {
   const [showContribution, setShowContribution] = useState(false);
   const [showExpense, setShowExpense] = useState(false);
   const [creditMode, setCreditMode] = useState(null); // 'deposit' | 'refund' | 'refund_kept'
+  // The penalty review shows only for groups that have turned penalty rules on.
+  const [penaltyRules, setPenaltyRules] = useState(false);
+  useEffect(() => {
+    axios.get(`${API_BASE_URL}/group-settings`)
+      .then(res => setPenaltyRules(!!res.data?.penaltyRules?.enabled))
+      .catch(() => setPenaltyRules(false));
+  }, []);
 
   const openPayment = (type) => {
     setPaymentType(type);
@@ -103,6 +113,13 @@ export default function OperationsPage() {
           roles: ['admin', 'treasurer', 'loan_officer'],
           action: () => openPayment('fine'),
         },
+        ...(penaltyRules ? [{
+          icon: Gavel,
+          title: 'Penalty Review',
+          description: 'Review late and missed payments after a meeting and apply the penalties',
+          roles: ['admin', 'treasurer', 'loan_officer'],
+          action: () => navigate('/penalty-review'),
+        }] : []),
         {
           icon: List,
           title: 'View & Manage Fines',
