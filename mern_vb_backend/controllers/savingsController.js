@@ -58,8 +58,10 @@ exports.createSaving = async (req, res) => {
     let fine = 0;
     let interest = +(amount * (settings.savingsInterestRate / 100)).toFixed(2);
 
-    if (month === 1 && amount < settings.minimumSavingsMonth1) fine = settings.savingsShortfallFine;
-    else if (month > 1 && amount < settings.minimumSavingsMonthly) fine = settings.savingsShortfallFine;
+    // With penalty rules on, the penalty review is the only source of savings penalties.
+    const shortfallFine = settings.penaltyRules?.enabled ? 0 : settings.savingsShortfallFine;
+    if (month === 1 && amount < settings.minimumSavingsMonth1) fine = shortfallFine;
+    else if (month > 1 && amount < settings.minimumSavingsMonthly) fine = shortfallFine;
     else if (month <= 3 && amount > settings.maximumSavingsFirst3Months) return res.status(400).json({ error: `Cannot save more than K${settings.maximumSavingsFirst3Months.toLocaleString()} in the first 3 months` });
 
     // One transaction: the saving, its Transaction and the bank balance commit together
@@ -223,8 +225,9 @@ exports.updateSaving = async (req, res) => {
         // (docs/plan_payment_write_safety.md section 6).
         const month = updates.month !== undefined ? updates.month : saving.month;
         let fine = 0;
-        if (month === 1 && newAmount < settings.minimumSavingsMonth1) fine = settings.savingsShortfallFine;
-        else if (month > 1 && newAmount < settings.minimumSavingsMonthly) fine = settings.savingsShortfallFine;
+        const shortfallFine = settings.penaltyRules?.enabled ? 0 : settings.savingsShortfallFine;
+        if (month === 1 && newAmount < settings.minimumSavingsMonth1) fine = shortfallFine;
+        else if (month > 1 && newAmount < settings.minimumSavingsMonthly) fine = shortfallFine;
         else if (month <= 3 && newAmount > settings.maximumSavingsFirst3Months) {
           throw Object.assign(new Error(`Cannot save more than K${settings.maximumSavingsFirst3Months.toLocaleString()} in the first 3 months`), { status: 400 });
         }
