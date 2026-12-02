@@ -10,6 +10,7 @@ const ContributionType = require('../models/ContributionType');
 const { openCycle } = require('../utils/cycleHelpers');
 const { normaliseRef } = require('../utils/signupRef');
 const { notifyNewGroup } = require('../utils/notifyNewGroup');
+const { sendServerError } = require('../utils/sendServerError');
 
 exports.createGroup = async (req, res) => {
   const { userId: clerkUserId } = getAuth(req);
@@ -169,7 +170,8 @@ exports.createGroup = async (req, res) => {
       ref,
     }).catch(err => console.error('[createGroup] notifyNewGroup failed:', err));
   } catch (err) {
-    res.status(err.status || 500).json({ error: err.message });
+    if (err.status) return res.status(err.status).json({ error: err.message });
+    sendServerError(res, err, 'Failed to create group');
   } finally {
     session.endSession();
   }

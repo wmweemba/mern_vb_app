@@ -6,6 +6,7 @@ const BankBalance = require('../models/BankBalance');
 const SocialFundBalance = require('../models/SocialFundBalance');
 const ContributionType = require('../models/ContributionType');
 const { logAdminAction } = require('../utils/auditLog');
+const { sendServerError } = require('../utils/sendServerError');
 
 // GET /api/admin/groups?includeDeleted=true|false
 exports.listGroups = async (req, res) => {
@@ -136,7 +137,8 @@ exports.createGroup = async (req, res) => {
     });
     res.status(201).json(result);
   } catch (err) {
-    res.status(err.status || 500).json({ error: err.message });
+    if (err.status) return res.status(err.status).json({ error: err.message });
+    sendServerError(res, err, 'Failed to create group');
   } finally {
     session.endSession();
   }

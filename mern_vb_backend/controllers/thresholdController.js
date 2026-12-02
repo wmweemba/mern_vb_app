@@ -15,16 +15,17 @@ const { computeThreshold } = require('../utils/threshold');
 const { disburseScheduledLoan } = require('../utils/scheduledLoan');
 const { lockMember } = require('../utils/memberGuard');
 const { EPS, RETAINED, round2, listRetained } = require('../utils/memberCredit');
+const { sendServerError } = require('../utils/sendServerError');
 
 // A forced loan is repaid in one month (constitution; plan 2.1).
 const FORCED_LOAN_MONTHS = 1;
 const MAX_NOTE_LINES = 20;
 
 const fail = (status, message, extra) => Object.assign(new Error(message), { status, extra });
-const sendError = (res, err, fallback) => res.status(err.status || 500).json({
-  error: err.status ? err.message : fallback,
-  ...(err.status ? err.extra || {} : { details: err.message }),
-});
+const sendError = (res, err, fallback) => {
+  if (!err.status) return sendServerError(res, err, fallback);
+  return res.status(err.status).json({ error: err.message, ...(err.extra || {}) });
+};
 
 // Every endpoint needs the policy on and a scheduled-loan group.
 exports.requireForcedBorrowing = async (req, res, next) => {

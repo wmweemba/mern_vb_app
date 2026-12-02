@@ -6,6 +6,7 @@ const GroupMember = require('../models/GroupMember');
 const Loan = require('../models/Loans');
 const Contribution = require('../models/Contribution');
 const { getSettings } = require('./groupSettingsController');
+const { sendServerError } = require('../utils/sendServerError');
 
 function round2(n) {
   return +Number(n).toFixed(2);
@@ -99,7 +100,7 @@ exports.getInterestObligationReport = async (req, res) => {
     const rows = await buildReport(req);
     res.json({ target: round2(Number(settings.interestObligationAmount) || 0), rows });
   } catch (err) {
-    res.status(500).json({ error: 'Failed to build interest obligation report', details: err.message });
+    sendServerError(res, err, 'Failed to build interest obligation report');
   }
 };
 
@@ -132,7 +133,7 @@ exports.getLoanInterestLines = async (req, res) => {
     }
     res.json({ rows });
   } catch (err) {
-    res.status(500).json({ error: 'Failed to build loan interest lines', details: err.message });
+    sendServerError(res, err, 'Failed to build loan interest lines');
   }
 };
 
@@ -142,6 +143,6 @@ exports.getMyInterestObligation = async (req, res) => {
     if (!row) return res.status(404).json({ error: 'Member not found' });
     res.json(row);
   } catch (err) {
-    res.status(500).json({ error: 'Failed to load interest obligation', details: err.message });
+    sendServerError(res, err, 'Failed to load interest obligation');
   }
 };

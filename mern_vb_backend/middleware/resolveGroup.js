@@ -2,6 +2,7 @@ const { getAuth } = require('@clerk/express');
 const GroupMember = require('../models/GroupMember');
 const SuperAdmin = require('../models/SuperAdmin');
 const Group = require('../models/Group');
+const { sendServerError } = require('../utils/sendServerError');
 
 /**
  * Looks up the authenticated Clerk user's GroupMember record.
@@ -88,7 +89,7 @@ async function resolveGroup(req, res, next) {
 
     next();
   } catch (err) {
-    res.status(500).json({ error: 'Failed to resolve group', details: err.message });
+    sendServerError(res, err, 'Failed to resolve group');
   }
 }
 

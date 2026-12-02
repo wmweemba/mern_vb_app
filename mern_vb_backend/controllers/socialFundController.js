@@ -9,6 +9,7 @@
  * as SupportRequest.resolutionNote).
  */
 const fundController = require('./fundController');
+const { sendServerError } = require('../utils/sendServerError');
 
 // Legacy signature: (amount, groupId, session). Resolves the group's social fund
 // and adjusts it, so old callers cannot drift from the new source of truth.
@@ -22,7 +23,7 @@ exports.getBalance = async (req, res) => {
     const fund = await fundController.getSocialFund(req.groupId);
     res.json({ balance: fund.balance, fundId: fund._id, name: fund.name });
   } catch (err) {
-    res.status(500).json({ error: 'Failed to fetch social fund balance', details: err.message });
+    sendServerError(res, err, 'Failed to fetch social fund balance');
   }
 };
 

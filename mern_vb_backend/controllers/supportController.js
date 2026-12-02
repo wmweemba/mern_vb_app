@@ -2,6 +2,7 @@ const { Resend } = require('resend');
 const { getAuth, clerkClient } = require('@clerk/express');
 const Group = require('../models/Group');
 const SupportRequest = require('../models/SupportRequest');
+const { sendServerError } = require('../utils/sendServerError');
 
 const CATEGORY_LABELS = {
   error: 'Error / Bug',
@@ -215,7 +216,7 @@ exports.createRequest = async (req, res) => {
 
     return res.status(201).json({ success: true, ticketId: ticket._id });
   } catch (err) {
-    return res.status(500).json({ error: 'Failed to submit support request', details: err.message });
+    return sendServerError(res, err, 'Failed to submit support request');
   }
 };
 
@@ -233,7 +234,7 @@ exports.listMyRequests = async (req, res) => {
     const withUnread = tickets.map(t => ({ ...t, hasUnread: hasUnreadAdminReply(t) }));
     return res.json({ requests: withUnread });
   } catch (err) {
-    return res.status(500).json({ error: 'Failed to load your support requests', details: err.message });
+    return sendServerError(res, err, 'Failed to load your support requests');
   }
 };
 
@@ -253,7 +254,7 @@ exports.getMyRequest = async (req, res) => {
 
     return res.json(ticket);
   } catch (err) {
-    return res.status(500).json({ error: 'Failed to load support request', details: err.message });
+    return sendServerError(res, err, 'Failed to load support request');
   }
 };
 
@@ -284,7 +285,7 @@ exports.addUserMessage = async (req, res) => {
 
     return res.status(201).json(ticket);
   } catch (err) {
-    return res.status(500).json({ error: 'Failed to send message', details: err.message });
+    return sendServerError(res, err, 'Failed to send message');
   }
 };
 
@@ -318,7 +319,7 @@ exports.addAdminMessage = async (req, res) => {
 
     return res.status(201).json(ticket);
   } catch (err) {
-    return res.status(500).json({ error: 'Failed to send reply', details: err.message });
+    return sendServerError(res, err, 'Failed to send reply');
   }
 };
 
@@ -357,7 +358,7 @@ exports.listRequests = async (req, res) => {
 
     return res.json({ requests, total, page, limit });
   } catch (err) {
-    return res.status(500).json({ error: 'Failed to list support requests', details: err.message });
+    return sendServerError(res, err, 'Failed to list support requests');
   }
 };
 
@@ -390,6 +391,6 @@ exports.updateStatus = async (req, res) => {
     await ticket.save();
     return res.json(ticket);
   } catch (err) {
-    return res.status(500).json({ error: 'Failed to update support request', details: err.message });
+    return sendServerError(res, err, 'Failed to update support request');
   }
 };

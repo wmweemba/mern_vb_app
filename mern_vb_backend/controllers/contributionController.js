@@ -7,6 +7,7 @@ const { updateBankBalance } = require('./bankBalanceController');
 const GroupFund = require('../models/GroupFund');
 const { updateFundBalance, getSocialFund } = require('./fundController');
 const { resolveEntryDate } = require('../utils/cycleHelpers');
+const { sendServerError } = require('../utils/sendServerError');
 
 exports.recordContribution = async (req, res) => {
   const { username, userId, contributionTypeId, amount, note, affectsMainBalance, fundId, date } = req.body;
@@ -112,7 +113,8 @@ exports.recordContribution = async (req, res) => {
     });
     res.status(201).json(result);
   } catch (err) {
-    res.status(err.status || 500).json({ error: err.message, details: err.message });
+    if (err.status) return res.status(err.status).json({ error: err.message, details: err.message });
+    sendServerError(res, err, 'Failed to record contribution');
   } finally {
     await session.endSession();
   }
@@ -129,7 +131,7 @@ exports.listContributions = async (req, res) => {
       .sort({ createdAt: -1 });
     res.json(contributions);
   } catch (err) {
-    res.status(500).json({ error: 'Failed to list contributions', details: err.message });
+    sendServerError(res, err, 'Failed to list contributions');
   }
 };
 
@@ -177,8 +179,8 @@ exports.reverseContribution = async (req, res) => {
     // See reverseSaving's comment — respond only after the commit is guaranteed.
     res.json({ message: 'Contribution reversed successfully', contribution });
   } catch (err) {
-    const status = err.status || 500;
-    res.status(status).json({ error: err.message || 'Failed to reverse contribution', details: err.message });
+    if (err.status) return res.status(err.status).json({ error: err.message, details: err.message });
+    sendServerError(res, err, 'Failed to reverse contribution');
   } finally {
     await session.endSession();
   }

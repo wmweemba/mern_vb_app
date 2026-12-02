@@ -2,6 +2,7 @@ const GroupSettings = require('../models/GroupSettings');
 const GroupTemplate = require('../models/GroupTemplate');
 const Transaction = require('../models/Transaction');
 const { applyRuleSettings } = require('../utils/groupRuleSettings');
+const { sendServerError } = require('../utils/sendServerError');
 
 // Internal helper — used by other controllers to get settings for a specific group
 // Throws if no settings document exists
@@ -22,7 +23,7 @@ exports.getGroupSettings = async (req, res) => {
     }
     res.json(settings);
   } catch (err) {
-    res.status(500).json({ error: 'Failed to fetch group settings', details: err.message });
+    sendServerError(res, err, 'Failed to fetch group settings');
   }
 };
 
@@ -56,7 +57,7 @@ exports.updateGroupSettings = async (req, res) => {
     await settings.save();
     res.json({ message: 'Group settings updated', settings });
   } catch (err) {
-    res.status(500).json({ error: 'Failed to update group settings', details: err.message });
+    sendServerError(res, err, 'Failed to update group settings');
   }
 };
 
@@ -103,7 +104,7 @@ exports.updateGroupTemplate = async (req, res) => {
     await settings.save();
     res.json({ message: 'Group template updated', settings });
   } catch (err) {
-    res.status(500).json({ error: 'Failed to update group template', details: err.message });
+    sendServerError(res, err, 'Failed to update group template');
   }
 };
 
@@ -113,6 +114,6 @@ exports.listGroupTemplates = async (req, res) => {
     const templates = await GroupTemplate.find({ active: true }).sort({ name: 1 });
     res.json(templates);
   } catch (err) {
-    res.status(500).json({ error: 'Failed to fetch group templates', details: err.message });
+    sendServerError(res, err, 'Failed to fetch group templates');
   }
 };

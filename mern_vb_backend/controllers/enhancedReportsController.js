@@ -3,6 +3,7 @@ const Loan = require('../models/Loans');
 const Saving = require('../models/Savings');
 const Transaction = require('../models/Transaction');
 const MemberCredit = require('../models/MemberCredit');
+const { sendServerError } = require('../utils/sendServerError');
 const {
   buildLoansReport,
   buildSavingsReport,
@@ -105,10 +106,7 @@ exports.generateEnhancedReport = async (req, res) => {
       ...built,
     });
   } catch (error) {
-    res.status(500).json({
-      error: 'Failed to generate report',
-      details: error.message
-    });
+    sendServerError(res, error, 'Failed to generate report');
   }
 };
 
@@ -206,10 +204,7 @@ exports.getAvailableCyclesForReports = async (req, res) => {
     });
 
   } catch (error) {
-    res.status(500).json({
-      error: 'Failed to get available cycles',
-      details: error.message
-    });
+    sendServerError(res, error, 'Failed to get available cycles');
   }
 };
 

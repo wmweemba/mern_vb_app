@@ -3,6 +3,7 @@ const GroupMember = require('../models/GroupMember');
 const GroupFund = require('../models/GroupFund');
 const FundExpense = require('../models/FundExpense');
 const { logTransaction } = require('./transactionController');
+const { sendServerError } = require('../utils/sendServerError');
 
 // Reserved fund keys. `app_subscription` is seeded for every group regardless of
 // template — paying for Chama360 is a platform fact, not a group-model variation.
@@ -53,7 +54,7 @@ exports.listFunds = async (req, res) => {
     const funds = await GroupFund.find(filter).sort({ createdAt: 1 });
     res.json(funds);
   } catch (err) {
-    res.status(500).json({ error: 'Failed to list funds', details: err.message });
+    sendServerError(res, err, 'Failed to list funds');
   }
 };
 
@@ -70,7 +71,7 @@ exports.updateFund = async (req, res) => {
     await fund.save();
     res.json(fund);
   } catch (err) {
-    res.status(500).json({ error: 'Failed to update fund', details: err.message });
+    sendServerError(res, err, 'Failed to update fund');
   }
 };
 
@@ -141,7 +142,8 @@ exports.recordExpense = async (req, res) => {
     });
     res.status(201).json(result);
   } catch (err) {
-    res.status(err.status || 500).json({ error: err.message, details: err.message });
+    if (err.status) return res.status(err.status).json({ error: err.message, details: err.message });
+    sendServerError(res, err, 'Failed to record fund expense');
   } finally {
     await session.endSession();
   }
@@ -157,7 +159,7 @@ exports.listExpenses = async (req, res) => {
       .sort({ createdAt: -1 });
     res.json(expenses);
   } catch (err) {
-    res.status(500).json({ error: 'Failed to list fund expenses', details: err.message });
+    sendServerError(res, err, 'Failed to list fund expenses');
   }
 };
 
@@ -198,8 +200,8 @@ exports.reverseExpense = async (req, res) => {
     // See reverseSaving's comment — respond only after the commit is guaranteed.
     res.json({ message: 'Fund expense reversed successfully', expense });
   } catch (err) {
-    const status = err.status || 500;
-    res.status(status).json({ error: err.message || 'Failed to reverse fund expense', details: err.message });
+    if (err.status) return res.status(err.status).json({ error: err.message, details: err.message });
+    sendServerError(res, err, 'Failed to reverse fund expense');
   } finally {
     await session.endSession();
   }

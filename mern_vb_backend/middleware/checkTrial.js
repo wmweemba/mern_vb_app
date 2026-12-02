@@ -1,4 +1,5 @@
 const Group = require('../models/Group');
+const { sendServerError } = require('../utils/sendServerError');
 
 /**
  * Checks trial status for the current group.
@@ -72,7 +73,7 @@ async function checkTrial(req, res, next) {
       message: 'Your free trial has ended. Contact support to continue.',
     });
   } catch (err) {
-    res.status(500).json({ error: 'Failed to check trial status', details: err.message });
+    sendServerError(res, err, 'Failed to check trial status');
   }
 }
 

@@ -5,6 +5,7 @@
 const Loan = require('../models/Loans');
 const Contribution = require('../models/Contribution');
 const ContributionType = require('../models/ContributionType');
+const { sendServerError } = require('../utils/sendServerError');
 
 function round2(n) {
   return +Number(n).toFixed(2);
@@ -73,6 +74,6 @@ exports.getCycleCollectionsSummary = async (req, res) => {
     const summary = await buildSummary(req);
     res.json(summary);
   } catch (err) {
-    res.status(500).json({ error: 'Failed to build cycle collections summary', details: err.message });
+    sendServerError(res, err, 'Failed to build cycle collections summary');
   }
 };
