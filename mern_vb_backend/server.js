@@ -1,17 +1,15 @@
 require('dotenv').config();
 const express = require('express');
 const mongoose = require('mongoose');
-const cors = require('cors');
+const { applySecurity } = require('./utils/securityMiddleware');
 const { clerkMiddleware } = require('@clerk/express');
 
 const authRoutes = require('./routes/auth');
 const userRoutes = require('./routes/users');
 
 const app = express();
-app.use(cors({
-  origin: true,
-  allowedHeaders: ['Content-Type', 'Authorization'],
-}));
+// Security headers (helmet), x-powered-by off, and the CORS allowlist.
+applySecurity(app);
 
 // Webhook routes MUST come before express.json() — they need raw body for signature verification
 app.use('/api/webhooks', require('./routes/webhookRoutes'));
