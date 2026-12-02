@@ -6,6 +6,7 @@ import Dashboard from './pages/Dashboard';
 import Loans from './pages/Loans';
 import Savings from './pages/Savings';
 import Thresholds from './pages/Thresholds';
+import PenaltyReview from './pages/PenaltyReview';
 import Reports from './pages/Reports';
 import ReportView from './pages/ReportView';
 import Users from './pages/Users';
@@ -131,6 +132,15 @@ function AppRoutes() {
           <Layout>
             <RoleRoute roles={['admin', 'treasurer', 'loan_officer']}>
               <Thresholds />
+            </RoleRoute>
+          </Layout>
+        </ProtectedRoute>
+      } />
+      <Route path="/penalty-review" element={
+        <ProtectedRoute>
+          <Layout>
+            <RoleRoute roles={['admin', 'treasurer', 'loan_officer']}>
+              <PenaltyReview />
             </RoleRoute>
           </Layout>
         </ProtectedRoute>

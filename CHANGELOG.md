@@ -5,6 +5,16 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+Kamesha Phase C (plan: `docs/plan_kamesha_phase_c.md`).
+
+### Added
+- **Penalty review.** For groups with `penaltyRules.enabled`: `/api/penalty-reviews` (meetings, run, list, get, decide a line, apply) and a Penalty review page (Operations > Penalty Review). After a meeting the app proposes a line per late or missed savings, loan instalment, or loan past its schedule; officers approve, edit (amount and reason) or waive (reason) each line, then apply. Applying creates unpaid Fines in one transaction and never touches the bank balance or Transactions. Re-running a draft keeps decisions whose line and amount are unchanged. Applied reviews are frozen (409). Excel and PDF export of the meeting's penalty list.
+
+### Changed
+- With `penaltyRules.enabled`, `savingsController` no longer sets `Saving.fine` (the old shortfall fine, which was only a number on the Saving and never a Fine). The review is the only source of savings penalties. Groups without penalty rules are unchanged.
+
 ## [3.24.0] - 2026-11-27
 
 Kamesha Phase D (brief: `docs/plan_kamesha_phase_d.md`; design: `docs/plan_kamesha_demo.md` section 2.7).
