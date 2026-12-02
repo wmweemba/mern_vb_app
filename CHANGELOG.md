@@ -5,9 +5,15 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [3.25.0] - 2026-12-02
 
-Kamesha Phase C (plan: `docs/plan_kamesha_phase_c.md`).
+Kamesha Phase C (plan: `docs/plan_kamesha_phase_c.md`), plus the December security cleanup (plan: `docs/plan_security_cleanup.md`), which shipped in earlier pushes without its own entry. Phase C was walked through in a browser at desktop and mobile widths before release; on mobile each review line stacks as a card so the decision controls stay visible.
+
+### Security
+- The API connects to production Mongo as a least-privilege user (`chama360_app`, `readWrite` on the app database only) instead of root. `scripts/checkDbUser.js` verifies the user, transactions and that the admin database is refused.
+- Dependency upgrades (`@clerk/express`, `mongoose`, `express` 5.3, `jspdf` 4.2.1 and others). Removed the dead backend export routes and their PDF libraries (pdfmake, pdfkit, jspdf, jspdf-autotable).
+- Security headers through helmet, `x-powered-by` removed, CORS limited to an explicit allowlist (`FRONTEND_URL` plus `CORS_ORIGINS`), 500 responses no longer return internal error details, and the invite JWT is pinned to HS256.
+- pnpm hardening: `minimumReleaseAge` and an explicit build-script allowlist in each package's `pnpm-workspace.yaml`.
 
 ### Added
 - **Penalty review.** For groups with `penaltyRules.enabled`: `/api/penalty-reviews` (meetings, run, list, get, decide a line, apply) and a Penalty review page (Operations > Penalty Review). After a meeting the app proposes a line per late or missed savings, loan instalment, or loan past its schedule; officers approve, edit (amount and reason) or waive (reason) each line, then apply. Applying creates unpaid Fines in one transaction and never touches the bank balance or Transactions. Re-running a draft keeps decisions whose line and amount are unchanged. Applied reviews are frozen (409). Excel and PDF export of the meeting's penalty list.

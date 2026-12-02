@@ -6,13 +6,13 @@ This file holds **current reality and standing rules only**. It loads into every
 - Area detail loads automatically from `.claude/rules/` when you touch matching files: `financial-logic`, `database-ops`, `auth`, `frontend`, `test-accounts`, `contributions-funds`, `payments-corrections`, `support`, `group-rules`, `subscriptions`, `signup-source`.
 - The full previous version of this file is preserved verbatim at `docs/history/CLAUDE-2026-10-21.md` (indexed in `docs/history/README.md`).
 
-**Last updated:** 2026-11-27
+**Last updated:** 2026-12-02
 
 ---
 
 ## What it is
 
-Chama360 (repo `mern_vb_app`, formerly Village Banking App) manages village banking groups in Zambia: savings, loans, fines, contributions, named funds, reports and cycles. Users are group treasurers, loan officers, admins and members. Multi-group, self-serve onboarding, paid subscriptions (manual or Lipila mobile money). Current version: see the top of `CHANGELOG.md` (3.24.0 on 2026-11-27).
+Chama360 (repo `mern_vb_app`, formerly Village Banking App) manages village banking groups in Zambia: savings, loans, fines, contributions, named funds, reports and cycles. Users are group treasurers, loan officers, admins and members. Multi-group, self-serve onboarding, paid subscriptions (manual or Lipila mobile money). Current version: see the top of `CHANGELOG.md` (3.25.0 on 2026-12-02).
 
 ## Second brain
 
