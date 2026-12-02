@@ -8,7 +8,10 @@ export const KIND_LABEL = {
   late_instalment: 'Late instalment',
   missed_instalment: 'Instalment not paid',
   schedule_overrun: 'Loan past its schedule',
+  arrears_interest: 'Interest on arrears',
 };
+
+export const isInterestLine = (line) => line.kind === 'arrears_interest';
 
 export const DECISION_LABEL = { pending: 'Pending', approved: 'Approved', edited: 'Edited', waived: 'Waived' };
 
@@ -21,6 +24,9 @@ export const arrivalText = (basis) => {
 // "Due K1,000 · by deadline K0 · by 14:00 K1,000"
 export const basisText = (line, cutoffTime = '') => {
   const b = line.basis || {};
+  if (line.kind === 'arrears_interest') {
+    return `Balance ${formatK(b.base)} × rate = ${formatK(b.formulaInterest)}, schedule ${formatK(b.scheduledInterest)}`;
+  }
   if (line.kind === 'schedule_overrun') return `Loan total ${formatK(b.due)}, not fully repaid`;
   return `Due ${formatK(b.due)} · on time ${formatK(b.paidByDeadline)} · by ${cutoffTime || 'cutoff'} ${formatK(b.paidByCutoff)}`;
 };
@@ -28,18 +34,28 @@ export const basisText = (line, cutoffTime = '') => {
 // The amount a line will become: nothing while pending or waived.
 export const finalOf = (line) => (['approved', 'edited'].includes(line.decision) ? Number(line.finalAmount) || 0 : 0);
 
+// Penalties (which become fines) and arrears-interest add-ons are totalled apart.
 export function totalsOf(lines = []) {
+  const fines = lines.filter(l => !isInterestLine(l));
+  const interest = lines.filter(isInterestLine);
   return {
-    proposed: round2(lines.reduce((s, l) => s + l.proposedAmount, 0)),
-    final: round2(lines.reduce((s, l) => s + finalOf(l), 0)),
+    proposed: round2(fines.reduce((s, l) => s + l.proposedAmount, 0)),
+    final: round2(fines.reduce((s, l) => s + finalOf(l), 0)),
     pending: lines.filter(l => l.decision === 'pending').length,
-    fines: lines.filter(l => finalOf(l) > 0).length,
+    fines: fines.filter(l => finalOf(l) > 0).length,
+    interestProposed: round2(interest.reduce((s, l) => s + l.proposedAmount, 0)),
+    interestFinal: round2(interest.reduce((s, l) => s + finalOf(l), 0)),
+    interestLoans: new Set(interest.filter(l => finalOf(l) > 0).map(l => String(l.loanId))).size,
   };
 }
 
 export const applyConfirmText = (lines) => {
   const t = totalsOf(lines);
-  return `Create ${t.fines} unpaid fine${t.fines === 1 ? '' : 's'} totalling ${formatK(t.final)}? This cannot be undone.`;
+  const parts = [];
+  if (t.fines > 0 || t.interestLoans === 0) parts.push(`create ${t.fines} unpaid fine${t.fines === 1 ? '' : 's'} totalling ${formatK(t.final)}`);
+  if (t.interestLoans > 0) parts.push(`add ${formatK(t.interestFinal)} interest to ${t.interestLoans} loan${t.interestLoans === 1 ? '' : 's'}`);
+  const text = parts.join(' and ');
+  return `${text.charAt(0).toUpperCase()}${text.slice(1)}? This cannot be undone.`;
 };
 
 export const meetingLabel = (ymd) => new Date(`${ymd}T12:00:00Z`).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' });
@@ -58,10 +74,14 @@ export function buildPenaltyExport(review, cutoffTime = '') {
     { key: 'reason', label: 'Reason' },
   ];
   const rows = review.lines.map((l, i) => ({
-    no: i + 1, member: l.username, penalty: KIND_LABEL[l.kind], basis: basisText(l, cutoffTime), arrival: arrivalText(l.basis),
+    no: i + 1, member: l.username, penalty: KIND_LABEL[l.kind], basis: basisText(l, cutoffTime), arrival: isInterestLine(l) ? '' : arrivalText(l.basis),
     proposed: l.proposedAmount, decision: DECISION_LABEL[l.decision], amount: finalOf(l), reason: l.reason || '',
   }));
   const t = totalsOf(review.lines);
-  rows.push({ no: '', member: 'Total', penalty: '', basis: '', arrival: '', proposed: t.proposed, decision: '', amount: t.final, reason: '' });
+  const withInterest = review.lines.some(isInterestLine);
+  rows.push({ no: '', member: withInterest ? 'Total penalties' : 'Total', penalty: '', basis: '', arrival: '', proposed: t.proposed, decision: '', amount: t.final, reason: '' });
+  if (withInterest) {
+    rows.push({ no: '', member: 'Total interest added', penalty: '', basis: '', arrival: '', proposed: t.interestProposed, decision: '', amount: t.interestFinal, reason: '' });
+  }
   return { columns, rows };
 }

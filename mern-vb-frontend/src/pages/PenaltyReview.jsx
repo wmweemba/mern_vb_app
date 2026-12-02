@@ -8,7 +8,7 @@ import { formatK } from '../lib/memberCredit';
 import { exportPenaltyReview } from '../lib/export';
 import Select from '../components/ui/Select';
 import {
-  KIND_LABEL, DECISION_LABEL, arrivalText, basisText, finalOf, totalsOf, applyConfirmText, meetingLabel, buildPenaltyExport,
+  KIND_LABEL, DECISION_LABEL, arrivalText, basisText, finalOf, totalsOf, applyConfirmText, meetingLabel, buildPenaltyExport, isInterestLine,
 } from '../lib/penaltyReview';
 
 const inputCls = 'h-12 w-full border border-border-default rounded-md px-3.5 text-sm text-text-primary bg-surface-card focus:border-brand-primary focus:outline-none transition-colors placeholder:text-text-muted disabled:opacity-60';
@@ -180,8 +180,12 @@ export default function PenaltyReview() {
             {[
               { label: 'Lines', value: String(lines.length) },
               { label: 'Pending', value: String(totals.pending) },
-              { label: 'Proposed', value: formatK(totals.proposed) },
-              { label: 'To charge', value: formatK(totals.final) },
+              { label: 'Penalties proposed', value: formatK(totals.proposed) },
+              { label: 'Penalties to charge', value: formatK(totals.final) },
+              ...(totals.interestProposed > 0 ? [
+                { label: 'Interest proposed', value: formatK(totals.interestProposed) },
+                { label: 'Interest to add', value: formatK(totals.interestFinal) },
+              ] : []),
             ].map(s => (
               <div key={s.label} className={cardCls}>
                 <p className="text-xs font-medium uppercase tracking-widest text-text-secondary">{s.label}</p>
@@ -192,7 +196,7 @@ export default function PenaltyReview() {
 
           {applied && (
             <p className="bg-status-paid-bg text-status-paid-text rounded-md px-3 py-2 text-sm">
-              Applied{review.appliedByName ? ` by ${review.appliedByName}` : ''} on {new Date(review.appliedAt).toLocaleDateString('en-GB', { timeZone: 'Africa/Lusaka' })}. The fines are unpaid until recorded as paid.
+              Applied{review.appliedByName ? ` by ${review.appliedByName}` : ''} on {new Date(review.appliedAt).toLocaleDateString('en-GB', { timeZone: 'Africa/Lusaka' })}. The fines are unpaid until recorded as paid.{totals.interestLoans > 0 ? ' Interest was added to the loan instalments.' : ''}
             </p>
           )}
 
@@ -204,11 +208,11 @@ export default function PenaltyReview() {
                 <thead className="hidden md:table-header-group">
                   <tr className="text-left text-xs uppercase tracking-widest text-text-secondary">
                     <th className="py-2 pr-3 font-medium">Member</th>
-                    <th className="py-2 pr-3 font-medium">Penalty</th>
+                    <th className="py-2 pr-3 font-medium">Penalty or interest</th>
                     <th className="py-2 pr-3 font-medium">Basis</th>
                     <th className="py-2 pr-3 font-medium text-right">Proposed</th>
                     <th className="py-2 pr-3 font-medium">Decision</th>
-                    <th className="py-2 pr-3 font-medium text-right">Charged</th>
+                    <th className="py-2 pr-3 font-medium text-right">Charged / added</th>
                   </tr>
                 </thead>
                 <tbody className="block md:table-row-group">
@@ -218,12 +222,19 @@ export default function PenaltyReview() {
                       <td className="block md:table-cell py-1 md:py-3 pr-3">{KIND_LABEL[line.kind]}{line.installmentMonth && line.kind !== 'schedule_overrun' ? ` (month ${line.installmentMonth})` : ''}</td>
                       <td data-label="Basis" className="block md:table-cell py-1 md:py-3 pr-3 text-text-secondary before:content-[attr(data-label)] before:block before:font-normal before:text-xs before:uppercase before:tracking-widest before:text-text-secondary md:before:hidden">
                         <p>{basisText(line, cutoff)}</p>
-                        <p>
-                          {arrivalText(line.basis)}
-                          {line.basis.timeUnknown && (
-                            <span className="ml-2 px-2 py-0.5 rounded-full text-xs font-semibold bg-status-pending-bg text-status-pending-text">Time unknown</span>
-                          )}
-                        </p>
+                        {isInterestLine(line) ? (
+                          <p>
+                            Principal {formatK(line.basis.principalTotal)} + interest {formatK(line.basis.interestToDate)} − paid {formatK(line.basis.paidTotal)}
+                            {line.basis.olderUnpaidPenalties > 0 ? ` + older penalties ${formatK(line.basis.olderUnpaidPenalties)}` : ''}
+                          </p>
+                        ) : (
+                          <p>
+                            {arrivalText(line.basis)}
+                            {line.basis.timeUnknown && (
+                              <span className="ml-2 px-2 py-0.5 rounded-full text-xs font-semibold bg-status-pending-bg text-status-pending-text">Time unknown</span>
+                            )}
+                          </p>
+                        )}
                         {line.note && <p className="text-status-pending-text">{line.note}</p>}
                         {line.reason && <p>Reason: {line.reason}</p>}
                       </td>
@@ -254,7 +265,7 @@ export default function PenaltyReview() {
                           </div>
                         )}
                       </td>
-                      <td data-label="Charged" className={`${line.decision === 'pending' ? 'hidden md:table-cell' : 'block md:table-cell'} py-1 md:py-3 pr-3 md:text-right font-semibold before:content-[attr(data-label)] before:block before:font-normal before:text-xs before:uppercase before:tracking-widest before:text-text-secondary md:before:hidden`}>{line.decision === 'pending' ? '' : formatK(finalOf(line))}</td>
+                      <td data-label="Charged / added" className={`${line.decision === 'pending' ? 'hidden md:table-cell' : 'block md:table-cell'} py-1 md:py-3 pr-3 md:text-right font-semibold before:content-[attr(data-label)] before:block before:font-normal before:text-xs before:uppercase before:tracking-widest before:text-text-secondary md:before:hidden`}>{line.decision === 'pending' ? '' : formatK(finalOf(line))}</td>
                     </tr>
                   ))}
                 </tbody>
