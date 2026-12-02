@@ -1,0 +1,10 @@
+# Supply-chain hardening. Read by pnpm >= 10.16 (minimumReleaseAge); the
+# packageManager field in package.json pins a version that supports it.
+
+# Refuse package versions published less than 3 days ago (minutes).
+minimumReleaseAge: 4320
+
+# Packages allowed to run install/postinstall scripts. Empty on purpose: a clean
+# install with every build script ignored passes tests (and the frontend build),
+# and the app needs none at runtime. Add a name here only after proving it needs one.
+onlyBuiltDependencies: []
