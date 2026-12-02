@@ -11,6 +11,7 @@ const { getSettings } = require('./groupSettingsController');
 const { getOpenCycle } = require('../utils/cycleHelpers');
 const { sendServerError } = require('../utils/sendServerError');
 const P = require('../utils/penaltyReview');
+const { arrearsInterestLine, applyArrearsAddOn } = require('../utils/arrearsInterest');
 
 const fail = (status, message) => Object.assign(new Error(message), { status });
 const sendError = (res, err, fallback) => {
@@ -26,6 +27,7 @@ const KIND_TEXT = {
   late_instalment: 'late loan instalment',
   missed_instalment: 'loan instalment not paid',
   schedule_overrun: 'loan not repaid by the end of its schedule',
+  arrears_interest: 'interest on the previous balance',
 };
 
 // Every endpoint needs the penalty rules switched on.
@@ -91,6 +93,16 @@ async function computeLines({ groupScope, settings, cycle, meetingYmd, excludeRe
   }).select('lines').session(session);
   for (const r of earlier) for (const l of r.lines) if (l.kind === 'schedule_overrun' && l.fineId) charged.add(String(l.loanId));
 
+  // Unpaid fines on each loan feed the arrears-interest base (Phase E 3.1).
+  const arrearsOn = settings.policies?.arrearsInterest === 'previous_balance';
+  const finesByLoan = new Map();
+  if (arrearsOn && loans.length) {
+    const unpaid = await Fine.find({
+      ...groupScope, loanId: { $in: loans.map(l => l._id) }, paid: false, cancelled: { $ne: true }, archived: { $ne: true },
+    }).select('loanId amount').session(session);
+    for (const f of unpaid) finesByLoan.set(String(f.loanId), (finesByLoan.get(String(f.loanId)) || 0) + f.amount);
+  }
+
   const savedBy = new Map();
   for (const s of savings) {
     const id = String(s.userId);
@@ -122,6 +134,10 @@ async function computeLines({ groupScope, settings, cycle, meetingYmd, excludeRe
     }
     for (const loan of myLoans) {
       for (const l of P.loanLines(loan, meetingYmd, meetingMonth, times, rules, charged.has(String(loan._id)))) add(l);
+      if (arrearsOn) {
+        const a = arrearsInterestLine(loan, meetingMonth, finesByLoan.get(String(loan._id)) || 0);
+        if (a) add({ kind: 'arrears_interest', loanId: loan._id, installmentMonth: a.installmentMonth, basis: a.basis, proposedAmount: a.proposedAmount });
+      }
     }
   }
   return lines;
@@ -147,14 +163,22 @@ function mergeLines(existing, computed) {
   });
 }
 
+// Penalties (fines) and arrears-interest add-ons are totalled apart: only fines become Fines.
+const isInterest = (l) => l.kind === 'arrears_interest';
+const decided = (l) => ['approved', 'edited'].includes(l.decision);
 const totalsOf = (review) => {
   const lines = review.lines || [];
-  const final = lines.filter(l => ['approved', 'edited'].includes(l.decision)).reduce((s, l) => s + (l.finalAmount || 0), 0);
+  const fines = lines.filter(l => !isInterest(l));
+  const interest = lines.filter(isInterest);
+  const finalOf = (list) => P.round2(list.filter(decided).reduce((s, l) => s + (l.finalAmount || 0), 0));
   return {
     lines: lines.length,
     pending: lines.filter(l => l.decision === 'pending').length,
-    proposed: P.round2(lines.reduce((s, l) => s + l.proposedAmount, 0)),
-    final: P.round2(final),
+    proposed: P.round2(fines.reduce((s, l) => s + l.proposedAmount, 0)),
+    final: finalOf(fines),
+    interestLines: interest.length,
+    interestProposed: P.round2(interest.reduce((s, l) => s + l.proposedAmount, 0)),
+    interestFinal: finalOf(interest),
   };
 };
 const present = (review) => ({ ...review.toObject(), meetingDay: P.lusakaYmd(review.meetingDate), totals: totalsOf(review) });
@@ -248,9 +272,21 @@ exports.apply = async (req, res) => {
         const meetingYmd = P.lusakaYmd(review.meetingDate);
         const meetingText = new Date(`${meetingYmd}T12:00:00Z`).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' });
         const now = new Date();
-        let count = 0; let total = 0;
+        let count = 0; let total = 0; let interestTotal = 0; const interestLoans = new Set();
         for (const line of review.lines) {
           if (!['approved', 'edited'].includes(line.decision) || !(line.finalAmount > 0)) continue;
+          if (isInterest(line)) {
+            // Interest only: no Fine, no Transaction, no bank movement (Phase E 3.3).
+            const loan = await Loan.findOne({ _id: line.loanId, ...req.groupScope }).session(session);
+            const inst = loan?.installments.find(i => i.month === line.installmentMonth);
+            if (!inst) throw fail(409, `The loan for ${line.username} changed since this review was drawn up. Refresh the review`);
+            applyArrearsAddOn(inst, line.finalAmount);
+            if (loan.fullyPaid) loan.fullyPaid = false;
+            await loan.save({ session });
+            line.appliedTo = { loanId: loan._id, installmentMonth: inst.month };
+            interestTotal += line.finalAmount; interestLoans.add(String(loan._id));
+            continue;
+          }
           const [fine] = await Fine.create([{
             ...req.groupScope,
             userId: line.memberId,
@@ -271,12 +307,17 @@ exports.apply = async (req, res) => {
         review.appliedBy = req.memberId;
         review.appliedAt = now;
         await review.save({ session });
-        result = { review, count, total: P.round2(total) };
+        result = { review, count, total: P.round2(total), interestTotal: P.round2(interestTotal), interestLoans: interestLoans.size };
       });
     } finally {
       await session.endSession();
     }
-    return res.json({ review: present(result.review), finesCreated: result.count, totalFined: result.total, message: `${result.count} fine${result.count === 1 ? '' : 's'} created, ${money(result.total)} in total` });
+    const parts = [`${result.count} fine${result.count === 1 ? '' : 's'} created, ${money(result.total)} in total`];
+    if (result.interestLoans) parts.push(`${money(result.interestTotal)} interest added to ${result.interestLoans} loan${result.interestLoans === 1 ? '' : 's'}`);
+    return res.json({
+      review: present(result.review), finesCreated: result.count, totalFined: result.total,
+      interestAdded: result.interestTotal, loansChanged: result.interestLoans, message: parts.join('; '),
+    });
   } catch (err) { return sendError(res, err, 'Failed to apply the penalty review'); }
 };
 

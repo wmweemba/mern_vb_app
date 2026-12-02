@@ -6,7 +6,8 @@ const Transaction = require('../models/Transaction');
 const { logTransaction } = require('./transactionController');
 const { updateBankBalance } = require('./bankBalanceController');
 const { getSettings } = require('./groupSettingsController');
-const { resolveEntryDate } = require('../utils/cycleHelpers');
+const { resolveEntryDate, getOpenCycle } = require('../utils/cycleHelpers');
+const { savingsInterestFor } = require('../utils/savingsInterest');
 const { parseReceivedAt } = require('../utils/receivedAt');
 const { lockMember } = require('../utils/memberGuard');
 const { sendServerError } = require('../utils/sendServerError');
@@ -56,7 +57,9 @@ exports.createSaving = async (req, res) => {
     const savingDate = await resolveEntryDate(req.groupId, date);
 
     let fine = 0;
-    let interest = +(amount * (settings.savingsInterestRate / 100)).toFixed(2);
+    // Time-weighted interest reads the open cycle's length; flat interest needs no cycle.
+    const openCycle = settings.policies?.savingsInterest === 'time_weighted' ? await getOpenCycle(req.groupId) : null;
+    let interest = savingsInterestFor(amount, month, settings, openCycle);
 
     // With penalty rules on, the penalty review is the only source of savings penalties.
     const shortfallFine = settings.penaltyRules?.enabled ? 0 : settings.savingsShortfallFine;
@@ -232,7 +235,8 @@ exports.updateSaving = async (req, res) => {
           throw Object.assign(new Error(`Cannot save more than K${settings.maximumSavingsFirst3Months.toLocaleString()} in the first 3 months`), { status: 400 });
         }
         saving.fine = fine;
-        saving.interestEarned = +(newAmount * (settings.savingsInterestRate / 100)).toFixed(2);
+        const openCycle = settings.policies?.savingsInterest === 'time_weighted' ? await getOpenCycle(req.groupId, session) : null;
+        saving.interestEarned = savingsInterestFor(newAmount, newMonth, settings, openCycle);
         saving.amount = newAmount;
         saving.month = newMonth;
       }

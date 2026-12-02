@@ -5,6 +5,7 @@ import MemberSelect from '../../components/ui/MemberSelect';
 import { useAuth } from '../../store/auth';
 import { canUseCredit, keptSplitText } from '../../lib/memberCredit';
 import { BACKDATE_ROLES, buildLoanPayload } from '../../lib/loanPayload';
+import { durationAfterAmount } from '../../lib/loanTerm';
 
 const inputCls = 'h-12 w-full border border-border-default rounded-md px-3.5 text-sm text-text-primary bg-surface-card focus:border-brand-primary focus:outline-none transition-colors placeholder:text-text-muted';
 const labelCls = 'block text-xs font-medium uppercase tracking-widest text-text-secondary mb-1';
@@ -23,6 +24,8 @@ const AddLoanForm = ({ onSuccess, formId = 'add-loan-form' }) => {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   const [settings, setSettings] = useState(null);
+  // True once the officer has typed a duration: the term table never overwrites it.
+  const [durationTouched, setDurationTouched] = useState(false);
 
   // A revolving group has no term and no fixed schedule, so interest rate and
   // duration are meaningless on this form — the rate lives in group settings and
@@ -38,7 +41,18 @@ const AddLoanForm = ({ onSuccess, formId = 'add-loan-form' }) => {
   const isRevolving = settings?.policies?.loanAccrual === 'revolving_monthly';
   const revolvingRate = settings?.interestRate;
 
-  const handleChange = e => setForm({ ...form, [e.target.name]: e.target.value });
+  const bands = settings?.loanTermByAmount || [];
+  const handleChange = e => {
+    const { name, value } = e.target;
+    if (name === 'amount') {
+      setForm({ ...form, amount: value, duration: durationAfterAmount({ amount: value, bands, current: form.duration, touched: durationTouched }) });
+    } else if (name === 'duration') {
+      setDurationTouched(value !== '');
+      setForm({ ...form, duration: value });
+    } else {
+      setForm({ ...form, [name]: value });
+    }
+  };
 
   const handleSubmit = async e => {
     e.preventDefault();
@@ -49,6 +63,7 @@ const AddLoanForm = ({ onSuccess, formId = 'add-loan-form' }) => {
       await axios.post(`${API_BASE_URL}/loans`, payload);
       setForm({ username: '', amount: '', interestRate: '', startDate: '', duration: '', notes: '' });
       setKept('');
+      setDurationTouched(false);
       if (onSuccess) onSuccess();
     } catch (err) {
       setError(err.response?.data?.error || err.response?.data?.message || 'Failed to add loan');
@@ -98,6 +113,9 @@ const AddLoanForm = ({ onSuccess, formId = 'add-loan-form' }) => {
         <div>
           <label className={labelCls}>Duration (months)</label>
           <input name="duration" value={form.duration} onChange={handleChange} type="number" min="1" placeholder="e.g. 6" className={inputCls} required />
+          {bands.length > 0 && !durationTouched && form.duration !== '' && (
+            <p className="text-xs text-text-secondary mt-1">From the group's loan term table</p>
+          )}
         </div>
       )}
       {isRevolving && (
