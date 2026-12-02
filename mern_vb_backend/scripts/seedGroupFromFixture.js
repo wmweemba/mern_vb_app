@@ -251,6 +251,7 @@ async function execute({ plan, fx, group, args, session }) {
     [adminType] = await ContributionType.create([{ groupId, name: 'Admin Fee', fundId: adminFund._id, affectsMainBalance: false, isDefault: true, active: true, createdBy: recordedBy }], { session });
   }
 
+  const bank = { delta: 0 };
   const loans = new Map(); // member -> Loan doc
   const fineDocs = new Map(); // fine key -> doc
   const reviewByYm = new Map();
@@ -262,17 +263,59 @@ async function execute({ plan, fx, group, args, session }) {
   const opening = plan.gap;
   if (Math.abs(opening) > 0.004) {
     await logTransaction({ userId: recordedBy, type: 'cycle_reset', amount: opening, note: 'Cycle 1 carry-over (opening balance agreed for the demo)', groupId, createdAt: plan.cycleStart }, session);
-    await updateBankBalance(opening, groupId, session);
+    bank.delta += opening;
   }
+
+  // Atlas allows a transaction 60 seconds, so the independent writes are batched and the bank change is
+  // added up and written once (through updateBankBalance) before the check and at the end.
+  const Transaction = require('../models/Transaction');
+  const txDocs = [];
+  const mkTx = (o) => new Transaction({ ...o, groupId });
+  // savings and meeting fines do not depend on anything else
+  const savingOps = plan.ops.filter((o) => o.kind === 'saving');
+  const savingDocs = savingOps.map((op) => new Saving({ groupId, userId: uid(op.member), amount: op.amount, month: op.cycleMonth, date: op.at, ...(op.receivedAt ? { receivedAt: op.receivedAt } : {}), fine: 0, interestEarned: savingsInterestFor(op.amount, op.cycleMonth, settingsDoc, cycle) }));
+  savingOps.forEach((op, i) => {
+    txDocs.push(mkTx({ userId: uid(op.member), type: 'saving', amount: op.amount, referenceId: savingDocs[i]._id, note: `Savings of K${op.amount} for month ${op.cycleMonth}.`, createdAt: op.at, receivedAt: op.receivedAt }));
+    bank.delta += op.amount;
+  });
+  await Saving.insertMany(savingDocs, { session });
+  stat.savings = savingDocs.length;
+  const mfOps = plan.ops.filter((o) => o.kind === 'meetingFine');
+  const mfDocs = mfOps.map((op) => new Fine({ groupId, userId: uid(op.member), username: op.member, amount: op.amount, note: op.note, issuedBy: recordedBy, issuedAt: op.at }));
+  mfOps.forEach((op, i) => fineDocs.set(op.fineKey, mfDocs[i]));
+  await Fine.insertMany(mfDocs, { session });
+  stat.fines = mfDocs.length;
+  const finePayBulk = plan.ops.filter((o) => o.kind === 'finePay' && !o.later);
+  const flushNonLater = async () => {
+    for (const op of finePayBulk) {
+      const fine = fineDocs.get(op.fineKey);
+      if (!fine) throw new Error(`fine ${op.fineKey} was not issued before its payment`);
+      const tx = mkTx({ userId: fine.userId, type: 'fine', amount: fine.amount, note: fine.note || 'Fine payment', createdAt: op.at, receivedAt: op.receivedAt });
+      txDocs.push(tx);
+      fine.paid = true; fine.paidAt = op.at; if (op.receivedAt) fine.receivedAt = op.receivedAt; fine.paymentTransactionId = tx._id;
+      bank.delta += fine.amount;
+      stat.finesPaid += 1;
+    }
+    if (finePayBulk.length) {
+      await Fine.bulkWrite(finePayBulk.map((op) => { const f = fineDocs.get(op.fineKey); return { updateOne: { filter: { _id: f._id }, update: { $set: { paid: true, paidAt: f.paidAt, ...(f.receivedAt ? { receivedAt: f.receivedAt } : {}), paymentTransactionId: f.paymentTransactionId } } } }; }), { session });
+    }
+    if (txDocs.length) await Transaction.insertMany(txDocs.splice(0), { session });
+    if (bank.delta) { await updateBankBalance(r2(bank.delta), groupId, session); bank.delta = 0; }
+  };
 
   let checkpointDone = false;
   const checkpoint = async () => {
+    await flushNonLater();
     const b = await BankBalance.findOne({ groupId }).session(session);
     if (Math.abs(b.balance - plan.target) > 0.005) throw new Error(`Bank balance before the later receipts is ${b.balance}, expected ${plan.target}`);
     checkpointDone = true;
   };
 
+  const tStart = Date.now();
+  let opN = 0;
   for (const op of plan.ops) {
+    if (process.env.SEED_TIMING && opN % 25 === 0) console.log(`   ... op ${opN}/${plan.ops.length} at ${((Date.now() - tStart) / 1000).toFixed(1)}s`);
+    opN += 1;
     if (op.later && !checkpointDone) await checkpoint();
 
     if (op.kind === 'adminFund') {
@@ -281,13 +324,8 @@ async function execute({ plan, fx, group, args, session }) {
       c.transactionId = tx._id; await c.save({ session });
       await updateFundBalance(adminFund._id, op.amount, session);
 
-    } else if (op.kind === 'saving') {
-      const interest = savingsInterestFor(op.amount, op.cycleMonth, settingsDoc, cycle);
-      const [s] = await Saving.create([{ groupId, userId: uid(op.member), amount: op.amount, month: op.cycleMonth, date: op.at, ...(op.receivedAt ? { receivedAt: op.receivedAt } : {}), fine: 0, interestEarned: interest }], { session });
-      await logTransaction({ userId: uid(op.member), type: 'saving', amount: op.amount, referenceId: s._id, note: `Savings of K${op.amount} for month ${op.cycleMonth}.`, groupId, createdAt: op.at, receivedAt: op.receivedAt }, session);
-      await updateBankBalance(op.amount, groupId, session);
-      stat.savings += 1;
-
+    } else if (op.kind === 'saving' || op.kind === 'meetingFine' || (op.kind === 'finePay' && !op.later)) {
+      // written in bulk above
     } else if (op.kind === 'disburse') {
       const loan = await disburseScheduledLoan({ groupScope, groupId, userId: uid(op.member), amount: op.amount, durationMonths: op.termMonths, interestRate: settingsDoc.interestRate, settings: settingsDoc, createdAt: op.at, retainedAmount: op.kept, recordedBy, session });
       loans.set(op.member, loan); stat.loans += 1;
@@ -295,14 +333,8 @@ async function execute({ plan, fx, group, args, session }) {
     } else if (op.kind === 'instPay') {
       const loan = loans.get(op.member);
       if (!loan) throw new Error(`${op.member}: payment with no loan`);
-      await applyInstalmentPayment({ loan, op, userId: uid(op.member), groupId, groupScope, recordedBy, session, deps: { logTransaction, updateBankBalance, spendCredit, RETAINED } });
+      await applyInstalmentPayment({ loan, op, userId: uid(op.member), groupId, groupScope, recordedBy, session, deps: { logTransaction, updateBankBalance: async (amt) => { bank.delta += amt; }, spendCredit, RETAINED } });
       stat.instPay += 1;
-
-    } else if (op.kind === 'meetingFine') {
-      const f = plan.fines.get(op.fineKey);
-      const [doc] = await Fine.create([{ groupId, userId: uid(op.member), username: op.member, amount: op.amount, note: op.note, issuedBy: recordedBy, issuedAt: op.at }], { session });
-      fineDocs.set(op.fineKey, doc); stat.fines += 1;
-      void f;
 
     } else if (op.kind === 'review') {
       await applyReview({ op, plan, loans, fineDocs, reviewByYm, uid, groupId, groupScope, recordedBy, cycle, session, stat, models: { Fine, PenaltyReview }, P, applyArrearsAddOn, cycleEnd });
@@ -314,17 +346,18 @@ async function execute({ plan, fx, group, args, session }) {
       const tx = await logTransaction({ userId: fine.userId, type: 'fine', amount: fine.amount, note: fine.note || 'Fine payment', groupId, createdAt: op.at, receivedAt: op.receivedAt }, session);
       fine.paymentTransactionId = tx._id;
       await fine.save({ session });
-      await updateBankBalance(fine.amount, groupId, session);
+      bank.delta += fine.amount;
       stat.finesPaid += 1;
 
     } else if (op.kind === 'credit') {
       const tx = await logTransaction({ userId: uid(op.member), type: 'member_credit', amount: op.amount, note: op.note, groupId, createdAt: op.at, receivedAt: op.receivedAt }, session);
       await addCreditRow({ groupId, userId: uid(op.member), amount: op.amount, kind: op.creditKind, purpose: op.purpose, forMonth: op.forMonth, transactionId: tx._id, receivedAt: op.receivedAt, note: op.note, recordedBy, createdAt: op.at }, session);
-      await updateBankBalance(op.amount, groupId, session);
+      bank.delta += op.amount;
       stat.credits += 1;
     }
   }
   if (!checkpointDone) await checkpoint();
+  if (bank.delta) { await updateBankBalance(r2(bank.delta), groupId, session); bank.delta = 0; }
   void MemberCredit; void spent;
 
   // fines the sheet shows paid but nothing paid (none expected) are reported by the compare script

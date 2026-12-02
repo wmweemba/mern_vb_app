@@ -22,14 +22,18 @@ function arg(name) { const i = process.argv.indexOf(name); return i === -1 ? nul
 // Known, explained differences. Matching is by member and check; `any` matches every member.
 const KNOWN = [
   { member: 'Idah Nambeya', check: 'november penalty (review preview)', reason: "Idah's re-spread schedule: the app charges on the printed K13,750 and her K4,000 pays her oldest arrears first, so the November instalment may receive nothing. William decides whether it is an edit in the review." },
-  { member: 'Idah Nambeya', check: 'loan balance', reason: "Idah's schedule was re-spread on the sheet; the app keeps the printed schedule plus arrears add-ons." },
-  { member: 'Kasonde Mpanga', check: 'loan balance', reason: "Mpanga's schedule was re-spread on the sheet (printed K18,000 vs sheet K45,450 in November)." },
+  { member: 'Idah Nambeya', check: 'principal balance', reason: "Idah's schedule was re-spread on the sheet; the app keeps the printed schedule plus arrears add-ons." },
+  { member: 'Kasonde Mpanga', check: 'principal balance', reason: "Mpanga's schedule was re-spread on the sheet (printed K18,000 vs sheet K45,450 in November)." },
   { member: 'Kasonde Mpanga', check: 'november payment', reason: 'William: Mpanga made NO November payment. Monthly Deposits shows K2,400 for her; a known sheet difference, not a failure.' },
-  { member: 'Katongo Katwishi', check: 'loan balance', reason: "Katongo's hand-typed month after a miss (D1) and K0.01 calculator rounding." },
-  { member: 'Brenda Mbewe', check: 'loan balance', reason: "Brenda's hand-typed month after a miss (D1)." },
-  { member: 'Sampa Otiono', check: 'loan balance', reason: "Sampa's hand-typed month after a miss (D1)." },
+  { member: 'Patricia Nga\'ndu', check: 'principal balance', reason: "Patricia Nga'ndu's schedule was re-spread on the sheet (a third way of rescheduling after a miss)." },
+  { member: 'Katongo Katwishi', check: 'principal balance', reason: "Katongo's hand-typed month after a miss (D1) and K0.01 calculator rounding." },
+  { member: 'Brenda Mbewe', check: 'principal balance', reason: "Brenda's hand-typed month after a miss (D1)." },
+  { member: 'Sampa Otiono', check: 'principal balance', reason: "Sampa's hand-typed month after a miss (D1)." },
   { member: 'Patricia Mwale', check: 'november penalty (review preview)', reason: "Patricia Mwale's K500 against the accepted K200 is an edit made in the review." },
   { member: 'Edna Mangani', check: 'november penalty (review preview)', reason: "Edna's K200 late fee: charged by the review, held as credit K200 until then." },
+  { member: 'Idah Nambeya', check: 'interest charged to date', reason: 'Re-spread schedule: the sheet charges interest on earlier penalties; the app charges the printed interest plus arrears add-ons.' },
+  { member: 'Kasonde Mpanga', check: 'interest charged to date', reason: 'Re-spread schedule: the sheet charges interest on earlier penalties; the app charges the printed interest plus arrears add-ons.' },
+  { member: "Patricia Nga'ndu", check: 'interest charged to date', reason: 'Re-spread schedule: the sheet charges interest on earlier penalties; the app charges the printed interest plus arrears add-ons.' },
   { member: 'any', check: 'kept in bank', reason: 'Kept money was applied to the November instalments (F1 treatment, William 2 Dec): the app shows what is still held.' },
 ];
 const explain = (member, check) => (KNOWN.find((k) => (k.member === member || k.member === 'any') && k.check === check) || {}).reason || null;
@@ -57,7 +61,7 @@ async function main() {
   const { computeThreshold } = require('../utils/threshold');
   const { _computeLines } = require('../controllers/penaltyReviewController');
   const { getOpenCycle } = require('../utils/cycleHelpers');
-  const { buildPlan } = require('./utils/kameshaPlan');
+  const { buildPlan, addMonths } = require('./utils/kameshaPlan');
 
   const scope = { groupId };
   const settings = await GroupSettings.findOne({ groupId });
@@ -92,15 +96,18 @@ async function main() {
     const loan = fx.loans.find((l) => l.member === m.name);
     const lRow = loansReport.rows.find((r) => r.memberId === id);
     if (loan) {
-      const lastBal = [...loan.months].reverse().find((x) => x.balance != null && !x.future);
-      const sheetBalance = lastBal ? lastBal.balance : loan.amount;
-      const sheetInterest = r2(loan.months.reduce((s, x) => s + (x.interest || 0), 0));
+      const upTo = loan.months.filter((x) => !x.future);
+      const sheetInterest = r2(upTo.reduce((s, x) => s + (x.interest || 0), 0));
+      // Interest-first, as the app splits a payment: principal paid = payments less interest charged, floored at 0.
+      const settled = [...seededFines.values()].filter((f) => f.member === m.name && f.settledByLoanPayment).reduce((s, f) => s + f.amount, 0);
+      const payments = r2(upTo.reduce((s, x) => s + (x.payment || 0), 0) - settled);
+      const sheetPrincipal = r2(loan.amount - Math.max(0, payments - sheetInterest));
       add(m.name, 'loan amount', lRow ? lRow.borrowed : 0, loan.amount);
-      // The app balance is principal + interest still owed; the sheet's last balance includes unpaid penalties.
-      const sheetPen = r2(loan.months.filter((x) => !x.future).reduce((s, x) => s + (x.penalty || 0), 0));
-      void sheetPen;
-      add(m.name, 'loan balance', lRow ? lRow.totalOutstanding : 0, sheetBalance, 1);
-      add(m.name, 'interest charged to date', lRow ? lRow.interestCharged : 0, Math.min(sheetInterest, lRow ? lRow.interestCharged : 0) === sheetInterest ? sheetInterest : sheetInterest, 1);
+      add(m.name, 'principal balance', lRow ? lRow.principalBalance : 0, sheetPrincipal, 1);
+      // App interest on the same horizon (instalments due up to November)
+      const doc2 = loans.find((l) => String(l.userId._id || l.userId) === id);
+      const appInterest = doc2 ? r2(doc2.installments.filter((i) => addMonths(loan.monthTaken, i.month) <= '2026-11').reduce((s, i) => s + (i.interest || 0), 0)) : 0;
+      add(m.name, 'interest charged to date', appInterest, sheetInterest, 1);
       const k = retained.find((e) => e.userId === id);
       add(m.name, 'kept in bank', k ? k.balance : 0, loan.keptAmount || 0);
     }
@@ -149,6 +156,9 @@ async function main() {
     const idahLike = lines.filter((l) => l.username === m.name && l.kind !== 'arrears_interest');
     void idahLike;
   }
+  const sheetNov = new Set(plan.expectedNovemberPenalties.map((e) => `${e.member}|${e.kind}`));
+  console.log('\nProposals with no sheet figure to compare (William reviews these in the walkthrough):');
+  for (const l of lines) if (!sheetNov.has(`${l.username}|${l.kind}`)) console.log(`   ${l.username.padEnd(22)} ${l.kind.padEnd(18)} ${money(l.proposedAmount)}`);
   const idahLines = lines.filter((l) => l.username === 'Idah Nambeya');
   const idahApp = r2(idahLines.filter((l) => l.kind === 'missed_instalment').reduce((s, l) => s + l.proposedAmount, 0));
   add('Idah Nambeya', 'november penalty (review preview)', idahApp, 1600);
