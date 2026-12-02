@@ -907,16 +907,53 @@ const CORRECTIONS = [
     },
   },
   {
-    id: 'edna-nov-instalment-on-time',
+    id: 'edna-nov-instalment-late',
     member: 'Edna Mangani',
-    reason: "Edna's November instalment of K2,750 is dated on time, Friday 13 Nov (William, 2026-11-27). Her K1,000 savings stay on the bank's Saturday 05:24 time, so they are late.",
+    reason: "Edna's November instalment of K2,750 was LATE and she was charged the K200 late fee (William, answer 1 after the F1 review). It stays on the bank's Saturday 14 Nov 05:24 arrival, after the Friday deadline.",
     apply({ payments }) {
       const p = payments.find((x) => x.member === this.member && x.purpose === 'loan');
       if (!p) throw new Error('Edna correction: no November loan payment found');
-      const before = JSON.stringify(p.arrivals.map((a) => `${a.date} ${a.time || ''}`));
-      p.arrivals = [{ amount: p.cashAmount, date: '2026-11-13', time: null, onTimeOverride: true, source: 'correction: William 2026-11-27', note: 'seed before Friday 13 Nov 23:59' }];
+      const a = p.arrivals.find((x) => x.date === '2026-11-14' && x.time === '05:24');
+      if (!a) throw new Error('Edna correction: the 14 Nov 05:24 arrival is not on her November instalment');
+      a.late = true;
       p.correction = this.id;
-      return `loan arrival ${before} -> 2026-11-13 (on time)`;
+      return 'loan arrival kept at 2026-11-14 05:24 (late, after the deadline); the K200 fine is correct';
+    },
+  },
+  {
+    id: 'term-overrides',
+    member: 'Veronique Wanya / Patricia Mwale / Naomi Sakala / Aimee Wanya',
+    reason: 'William: Veronique, Patricia Mwale and Naomi get 2 instalments, and Aimee gets 1. The printed schedule is rebuilt from the loan calculator for that term.',
+    apply({ ctx }) {
+      const calc = require('../utils/loanCalculator');
+      const out = [];
+      for (const [name, term] of [['Veronique Wanya', 2], ['Patricia Mwale', 2], ['Naomi Sakala', 2], ['Aimee Wanya', 1]]) {
+        const loan = ctx.loans.find((l) => l.member === name);
+        if (!loan) throw new Error(`term override: no loan for ${name}`);
+        const before = loan.termMonths;
+        const sched = calc(loan.amount, term, GROUP_SETTINGS.interestRate, 'reducing').schedule;
+        const [y, m] = loan.monthTaken.split('-').map(Number);
+        loan.termMonthsPrinted = before;
+        loan.termMonths = term;
+        loan.printedSchedule = sched.map((s) => {
+          const d = new Date(Date.UTC(y, m - 1 + s.month, 1));
+          return { month: `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, '0')}`, payment: s.total };
+        });
+        out.push(`${name} ${before}->${term}`);
+      }
+      return out.join(', ');
+    },
+  },
+  {
+    id: 'mpanga-nov-not-paid',
+    member: 'Kasonde Mpanga',
+    reason: "William: Mpanga made NO payment in November. The K2,400 that Monthly Deposits shows for her is not seeded; the compare report lists it as a known sheet difference.",
+    apply({ ctx, payments }) {
+      const m = ctx.members.find((x) => x.name === this.member);
+      const lm = m.loan && m.loan.months.find((x) => x.month === monthKey(NOVEMBER));
+      if (lm && lm.payment > 0) throw new Error('Mpanga correction: her sheet now shows a November payment; revisit');
+      if (payments.some((p) => p.member === this.member && p.purpose === 'loan')) throw new Error('Mpanga correction: a November loan payment exists for her');
+      return 'no November payment seeded (Monthly Deposits K2,400 is a known sheet difference)';
     },
   },
   {
