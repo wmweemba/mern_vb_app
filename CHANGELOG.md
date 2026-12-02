@@ -5,6 +5,20 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+Kamesha Phase E (plan: `docs/plan_kamesha_phase_e.md`). Every rule is behind a group setting and the defaults keep today's behaviour, so existing groups are unchanged. Walked through in a browser at 1280px and 375px on dev.
+
+### Added
+- **Time-weighted savings interest** (`policies.savingsInterest = 'time_weighted'`). `interestEarned = amount x rate% x max(0, cycle length - month)`, set on saving create and edit through `utils/savingsInterest.js`. The cycle length is the open Cycle's start and end dates when they read as a whole number of months, otherwise `cycleLengthMonths`. Report-only: it never touches the bank balance or Transactions. `scripts/recomputeSavingsInterest.js --groupId <id> [--apply]` restates a group's open-cycle savings after a mode switch (dry run by default, refuses the production URI without `--allow-production`, writes only `interestEarned`).
+- **Loan term by amount.** With `loanTermByAmount` bands set, `createLoan` takes the term from the amount (`utils/loanTerm.js`) unless the officer sends a duration. Forced loans stay 1 month. The Add Loan form prefills the duration as the amount is typed ("From the group's loan term table"); a value the officer typed is never overwritten.
+- **Arrears interest** (`policies.arrearsInterest = 'previous_balance'`). A new `arrears_interest` line in the penalty review, for a scheduled loan with an instalment due the month after the meeting. Base = principal + interest due to date - paid + unpaid fines on the loan; add-on = max(0, rate% x base - scheduled interest). Approve, edit or waive like a penalty. Applying adds the add-on to that instalment's `interest`, `total` and `penalties.lateInterest` (a paid instalment becomes unpaid) in the same transaction, and creates no Fine, Transaction or bank movement. The review totals and apply dialog show penalties and interest separately. Checked to the ngwee against the workbook rows for Idah (Aug, Sep, Oct) and Patricia Ngandu (Sep, Oct). No interest after a loan's schedule ends (O-E1).
+- Settings page: a Group Rules section with an Edit button that opens the existing Group Rules drawer. The drawer was built in Phase A but nothing opened it.
+
+### Changed
+- The missed-instalment penalty base is now the instalment total less `penalties.lateInterest`, so an arrears add-on is not penalised again.
+- Editing amount, duration or rate on a loan that has interest added by a penalty review returns 400, because rebuilding the schedule would drop the add-on.
+
 ## [3.25.0] - 2026-12-02
 
 Kamesha Phase C (plan: `docs/plan_kamesha_phase_c.md`), plus the December security cleanup (plan: `docs/plan_security_cleanup.md`), which shipped in earlier pushes without its own entry. Phase C was walked through in a browser at desktop and mobile widths before release; on mobile each review line stacks as a card so the decision controls stay visible.

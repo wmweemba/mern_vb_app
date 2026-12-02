@@ -6,9 +6,9 @@ import Select from '../ui/Select';
 import { API_BASE_URL } from '../../lib/utils';
 import { buildRulesPayload, formFromSettings, validateRulesForm } from '../../lib/groupRules';
 
-// Settings only (docs/plan_kamesha_demo.md Phase A): nothing in the app reads these
-// yet. Every default matches today's behaviour. Penalty amounts are blank until the
-// group sets them; there are no built-in figures.
+// Kamesha group rules (docs/plan_kamesha_demo.md Phases A to E). Every default matches
+// today's behaviour. Penalty amounts are blank until the group sets them; there are no
+// built-in figures.
 
 const inputClass = 'w-full border border-border-default rounded-md px-3.5 py-2.5 text-sm text-text-primary bg-surface-card focus:outline-none focus:ring-1 focus:ring-brand-primary';
 const labelClass = 'text-xs font-medium uppercase tracking-widest text-text-secondary mb-1.5';

@@ -7,6 +7,7 @@ import { API_BASE_URL } from '../lib/utils';
 import GroupProfileDrawer from '../components/settings/GroupProfileDrawer';
 import FinancialRulesDrawer from '../components/settings/FinancialRulesDrawer';
 import FineRulesDrawer from '../components/settings/FineRulesDrawer';
+import GroupRulesDrawer from '../components/settings/GroupRulesDrawer';
 import ContributionTypesManager from '../components/settings/ContributionTypesManager';
 
 function SectionCard({ title, onEdit, children }) {
@@ -54,6 +55,7 @@ export default function Settings() {
   const [profileOpen, setProfileOpen] = useState(false);
   const [financialOpen, setFinancialOpen] = useState(false);
   const [fineRulesOpen, setFineRulesOpen] = useState(false);
+  const [groupRulesOpen, setGroupRulesOpen] = useState(false);
 
   useEffect(() => {
     axios.get(`${API_BASE_URL}/group-settings`)
@@ -102,6 +104,16 @@ export default function Settings() {
               <ContributionTypesManager />
             </SectionCard>
           )}
+
+          {/* Group Rules: savings interest, arrears interest, loan term by amount, penalties */}
+          <SectionCard title="Group Rules" onEdit={isAdmin ? () => setGroupRulesOpen(true) : undefined}>
+            <div className="space-y-4">
+              <Field label="Savings Interest" value={settings?.policies?.savingsInterest === 'time_weighted' ? 'Time-weighted (months left in cycle)' : 'Flat, once per deposit'} />
+              <Field label="Interest on Loans in Arrears" value={settings?.policies?.arrearsInterest === 'previous_balance' ? 'Previous balance (reviewed at each meeting)' : 'Follow the loan schedule'} />
+              <Field label="Loan Term by Amount" value={settings?.loanTermByAmount?.length ? `${settings.loanTermByAmount.length} bands` : 'Not set (default duration)'} />
+              <Field label="Automatic Penalties" value={settings?.penaltyRules?.enabled ? 'On' : 'Off'} />
+            </div>
+          </SectionCard>
 
           {/* Fine Rules */}
           <SectionCard title="Fine Rules" onEdit={isAdmin ? () => setFineRulesOpen(true) : undefined}>
@@ -210,6 +222,12 @@ export default function Settings() {
       <FinancialRulesDrawer
         open={financialOpen}
         onClose={() => setFinancialOpen(false)}
+        onSaved={(updated) => setSettings(updated)}
+        settings={settings}
+      />
+      <GroupRulesDrawer
+        open={groupRulesOpen}
+        onClose={() => setGroupRulesOpen(false)}
         onSaved={(updated) => setSettings(updated)}
         settings={settings}
       />
