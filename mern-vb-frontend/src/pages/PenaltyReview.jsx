@@ -196,12 +196,12 @@ export default function PenaltyReview() {
             </p>
           )}
 
-          <div className={`${cardCls} overflow-x-auto`}>
+          <div className={cardCls}>
             {lines.length === 0 ? (
               <p className="text-sm text-text-secondary">Nobody paid late or missed a payment for this meeting.</p>
             ) : (
-              <table className="w-full text-sm">
-                <thead>
+              <table className="block md:table w-full text-sm">
+                <thead className="hidden md:table-header-group">
                   <tr className="text-left text-xs uppercase tracking-widest text-text-secondary">
                     <th className="py-2 pr-3 font-medium">Member</th>
                     <th className="py-2 pr-3 font-medium">Penalty</th>
@@ -211,12 +211,12 @@ export default function PenaltyReview() {
                     <th className="py-2 pr-3 font-medium text-right">Charged</th>
                   </tr>
                 </thead>
-                <tbody>
+                <tbody className="block md:table-row-group">
                   {lines.map(line => (
-                    <tr key={line._id} className="border-t border-border-default align-top">
-                      <td className="py-3 pr-3 font-medium text-text-primary">{line.username}</td>
-                      <td className="py-3 pr-3">{KIND_LABEL[line.kind]}{line.installmentMonth && line.kind !== 'schedule_overrun' ? ` (month ${line.installmentMonth})` : ''}</td>
-                      <td className="py-3 pr-3 text-text-secondary">
+                    <tr key={line._id} className="block md:table-row border-t border-border-default align-top py-3 md:py-0">
+                      <td className="block md:table-cell py-1 md:py-3 pr-3 font-medium text-text-primary">{line.username}</td>
+                      <td className="block md:table-cell py-1 md:py-3 pr-3">{KIND_LABEL[line.kind]}{line.installmentMonth && line.kind !== 'schedule_overrun' ? ` (month ${line.installmentMonth})` : ''}</td>
+                      <td data-label="Basis" className="block md:table-cell py-1 md:py-3 pr-3 text-text-secondary before:content-[attr(data-label)] before:block before:font-normal before:text-xs before:uppercase before:tracking-widest before:text-text-secondary md:before:hidden">
                         <p>{basisText(line, cutoff)}</p>
                         <p>
                           {arrivalText(line.basis)}
@@ -227,8 +227,8 @@ export default function PenaltyReview() {
                         {line.note && <p className="text-status-pending-text">{line.note}</p>}
                         {line.reason && <p>Reason: {line.reason}</p>}
                       </td>
-                      <td className="py-3 pr-3 text-right">{formatK(line.proposedAmount)}</td>
-                      <td className="py-3 pr-3">
+                      <td data-label="Proposed" className="block md:table-cell py-1 md:py-3 pr-3 md:text-right before:content-[attr(data-label)] before:block before:font-normal before:text-xs before:uppercase before:tracking-widest before:text-text-secondary md:before:hidden">{formatK(line.proposedAmount)}</td>
+                      <td data-label="Decision" className="block md:table-cell py-1 md:py-3 pr-3 before:content-[attr(data-label)] before:block before:font-normal before:text-xs before:uppercase before:tracking-widest before:text-text-secondary md:before:hidden">
                         <span className={`px-2 py-0.5 rounded-full text-xs font-semibold ${badgeCls[line.decision]}`}>{DECISION_LABEL[line.decision]}</span>
                         {!applied && editing?.id !== line._id && (
                           <div className="flex flex-wrap gap-2 mt-2">
@@ -238,7 +238,7 @@ export default function PenaltyReview() {
                           </div>
                         )}
                         {!applied && editing?.id === line._id && (
-                          <div className="mt-2 space-y-2 w-56">
+                          <div className="mt-2 space-y-2 w-full max-w-xs md:w-56">
                             {editing.decision === 'edited' && (
                               <input aria-label={`New amount for ${line.username}`} type="number" min="0" step="0.01" value={editing.amount}
                                 onChange={(e) => setEditing({ ...editing, amount: e.target.value })} className={inputCls} />
@@ -254,7 +254,7 @@ export default function PenaltyReview() {
                           </div>
                         )}
                       </td>
-                      <td className="py-3 pr-3 text-right font-semibold">{line.decision === 'pending' ? '' : formatK(finalOf(line))}</td>
+                      <td data-label="Charged" className={`${line.decision === 'pending' ? 'hidden md:table-cell' : 'block md:table-cell'} py-1 md:py-3 pr-3 md:text-right font-semibold before:content-[attr(data-label)] before:block before:font-normal before:text-xs before:uppercase before:tracking-widest before:text-text-secondary md:before:hidden`}>{line.decision === 'pending' ? '' : formatK(finalOf(line))}</td>
                     </tr>
                   ))}
                 </tbody>
