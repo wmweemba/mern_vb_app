@@ -5,7 +5,7 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [3.26.0] - 2026-12-02
 
 Kamesha Phase E (plan: `docs/plan_kamesha_phase_e.md`). Every rule is behind a group setting and the defaults keep today's behaviour, so existing groups are unchanged. Walked through in a browser at 1280px and 375px on dev.
 
@@ -192,7 +192,7 @@ Groundwork for Kamesha Village Bankers (plans: `docs/plan_kamesha_demo.md`, `doc
 - **Production pruned to a single group.** The cutover's deliberate full copy carried all 7 group documents across when only the live customer's belongs in production. The three still-active dev groups were soft-deleted via the Platform Admin Danger Zone (which restored the release gate immediately — `auditBankBalance.js --all` only audits `deletedAt: null` groups), then all six were hard-deleted once `deleteGroups.js` was fixed. Production now holds 1 group; `auditBankBalance.js --all` reports no orphaned `BankBalance` warnings, reconciles clean, and exits 0 — the first fully clean audit run against production. The live group's figures were verified unchanged against the pre-cutover baseline at every step: K-3050 recorded, 11 transactions, 8 savings/K5600, 2 loans/K9000, 1 payment/K350.
 - **Atlas pruned to dev/demo data only, completing the dev/prod split.** `scripts/utils/productionGuard.js` added — composable primitives (`isAtlasUri`/`isProductionUri`/`maskUri`), not a blanket enforced rule; each script builds its own database-specific check from them (`deleteGroups.js` refuses Atlas, the new `removeGraceCopyFromAtlas.js` refuses anything that isn't Atlas). `.env.example` added for both packages, which required fixing `.gitignore`'s blanket `.env.*` pattern — it was silently excluding `.env.example` too. William's Group cycle-reset via the app's own "Begin New Cycle" clears its long-standing ~K18,177 dev/demo drift (now K0/K0); Grace's inert Atlas copy removed. Atlas now holds exactly the 6 dev groups the migration plan's inventory specifies, all reconciling cleanly, zero orphans.
 
-## [Unreleased]
+## [3.26.0] - 2026-12-02
 
 ### Added
 - **`scripts/recordBackdatedContribution.js`** — posts one contribution for a member at a past date, inside a transaction, with the same `Contribution` + `Transaction` + balance shape the app and `importGraceCycle.js` produce. Dry-run by default, `--apply` to write, `--create-type` to create a plain main-pool type (no target, not counted toward the interest quota) when the named one is missing. Exists because a treasurer's own book will have entries the app never saw at every onboarding, and a super admin cannot record them through the UI (`resolveGroup` fails closed).
@@ -1471,7 +1471,7 @@ Groundwork for Kamesha Village Bankers (plans: `docs/plan_kamesha_demo.md`, `doc
 - Renamed auth context file to auth.jsx for JSX compatibility.
 - Fixed missing dependencies for export features: ensure jspdf-autotable, xlsx, and jspdf are installed.
 
-## [Unreleased]
+## [3.26.0] - 2026-12-02
 ### Added
 - PWA install banner/snackbar for easy add-to-homescreen experience.
 - Custom splash screen and theming via manifest: branded background and theme color (#2979FF).
@@ -1484,7 +1484,7 @@ Groundwork for Kamesha Village Bankers (plans: `docs/plan_kamesha_demo.md`, `doc
 - Updated all frontend API calls to use API_BASE_URL from environment variables for correct backend communication in both local and production environments.
 - Added src/lib/utils.js to centralize API base URL usage.
 
-## [Unreleased]
+## [3.26.0] - 2026-12-02
 ### Added - 21-07-2025
 - Refactored Loans and Savings pages to use a mobile-first accordion view for each user, replacing the previous table layouts.
 - Each loan and savings entry is now displayed as a card-like accordion item with modern UI touches: icons, color coding, rounded corners, and shadows.

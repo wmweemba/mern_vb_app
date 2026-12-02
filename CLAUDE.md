@@ -12,7 +12,7 @@ This file holds **current reality and standing rules only**. It loads into every
 
 ## What it is
 
-Chama360 (repo `mern_vb_app`, formerly Village Banking App) manages village banking groups in Zambia: savings, loans, fines, contributions, named funds, reports and cycles. Users are group treasurers, loan officers, admins and members. Multi-group, self-serve onboarding, paid subscriptions (manual or Lipila mobile money). Current version: see the top of `CHANGELOG.md` (3.25.0 on 2026-12-02).
+Chama360 (repo `mern_vb_app`, formerly Village Banking App) manages village banking groups in Zambia: savings, loans, fines, contributions, named funds, reports and cycles. Users are group treasurers, loan officers, admins and members. Multi-group, self-serve onboarding, paid subscriptions (manual or Lipila mobile money). Current version: see the top of `CHANGELOG.md` (3.26.0 on 2026-12-02).
 
 ## Second brain
 
