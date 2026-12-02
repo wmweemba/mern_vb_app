@@ -156,20 +156,19 @@ function buildPlan(fx) {
       const at = penalised && full ? T.missed(lm.month) : T.onTime(lm.month);
       info.payments.push(push({ kind: 'instPay', phase: PHASE.instPay, ym: lm.month, member: loan.member, amount: lm.payment, retained: 0, at, receivedAt: at }));
     }
-    // November payments
-    let keptLeft = 0;
+    // November payments. Kept money is NOT applied to the instalment (William, 2 Dec): it stays held in the bank.
+    // Only the cash the sheet and the bank show is recorded; the rest of the instalment stays unpaid.
     for (const p of novPay(loan.member, 'loan')) {
       const items = arrivalsOf(p);
-      keptLeft = p.keptApplied || 0;
-      if (!items.length && keptLeft > 0) items.push({ cash: 0, date: '2026-11-13', time: null, later: false, creditId: null, late: false, synthetic: true });
-      items.forEach((a, i) => {
+      if (p.keptApplied > 0) note('kept_not_applied', loan.member, `K${p.keptApplied} of the K${p.sheetAmount} November instalment was kept money: not applied, the instalment is part paid (cash K${p.cashAmount})`);
+      for (const a of items) {
+        if (!(a.cash > 0)) continue;
         const t = instantOf(a);
         info.payments.push(push({
-          kind: 'instPay', phase: PHASE.instPay, ym: lastMonth, member: loan.member,
-          amount: r2(a.cash + (i === 0 ? keptLeft : 0)), retained: i === 0 ? keptLeft : 0,
+          kind: 'instPay', phase: PHASE.instPay, ym: lastMonth, member: loan.member, amount: r2(a.cash), retained: 0,
           ...t, later: a.later, creditId: a.creditId, synthetic: a.synthetic, lateFlag: a.late,
         }));
-      });
+      }
     }
     const keptUsed = r2(info.payments.reduce((s, o) => s + o.retained, 0));
     if (keptUsed > (loan.keptAmount || 0) + 0.005) note('kept_over_used', loan.member, `kept applied K${keptUsed} exceeds the kept amount K${loan.keptAmount}`);
