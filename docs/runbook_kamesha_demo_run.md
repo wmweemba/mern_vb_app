@@ -52,7 +52,7 @@ Dry run first. It writes nothing and prints the plan and the K24,541.79 gap.
 node scripts/seedGroupFromFixture.js --groupId <groupId> --file "$HOME/Library/CloudStorage/GoogleDrive-wmweemba@gmail.com/My Drive/My Business Ventures/Kamesha Village Banking/2026/Loan Officer Cycle 2/demo-fixture/kamesha-fixture.json"
 ```
 
-Apply. `--accept-gap 24541.79` is William's agreed opening balance (3 Dec); the seed refuses any other figure over K5,000. `XLSX_PATH` is not needed here.
+Apply. `--accept-gap 24541.79` is William's agreed opening balance (3 Dec, with kept money paying the November instalments, as the sheet does). The dry run prints the same figure, K24,541.79. The seed refuses any other figure over K5,000. `XLSX_PATH` is not needed here.
 
 ```bash
 node scripts/seedGroupFromFixture.js --groupId <groupId> --file "$HOME/Library/CloudStorage/GoogleDrive-wmweemba@gmail.com/My Drive/My Business Ventures/Kamesha Village Banking/2026/Loan Officer Cycle 2/demo-fixture/kamesha-fixture.json" --apply --accept-gap 24541.79

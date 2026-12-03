@@ -34,13 +34,7 @@ const KNOWN = [
   { member: 'Idah Nambeya', check: 'interest charged to date', reason: 'Re-spread schedule: the sheet charges interest on earlier penalties; the app charges the printed interest plus arrears add-ons.' },
   { member: 'Kasonde Mpanga', check: 'interest charged to date', reason: 'Re-spread schedule: the sheet charges interest on earlier penalties; the app charges the printed interest plus arrears add-ons.' },
   { member: "Patricia Nga'ndu", check: 'interest charged to date', reason: 'Re-spread schedule: the sheet charges interest on earlier penalties; the app charges the printed interest plus arrears add-ons.' },
-  { member: 'Veronique Wanya', check: 'principal balance', reason: "Kept money is held, not applied to the November instalment (William, 3 Dec): the sheet counts the kept amount as paying principal, the app shows that principal still owed and the kept money still held." },
-  { member: 'William Mweemba', check: 'principal balance', reason: "Kept money is held, not applied to the November instalment (William, 3 Dec): the sheet counts the kept amount as paying principal, the app shows that principal still owed and the kept money still held." },
-  { member: 'Chilala Jere Kabaso', check: 'principal balance', reason: "Kept money is held, not applied to the November instalment (William, 3 Dec): the sheet counts the kept amount as paying principal, the app shows that principal still owed and the kept money still held." },
-  { member: 'Naomi Sakala', check: 'principal balance', reason: "Kept money is held, not applied to the November instalment (William, 3 Dec): the sheet counts the kept amount as paying principal, the app shows that principal still owed and the kept money still held." },
-  { member: 'Aimee Wanya', check: 'principal balance', reason: "Kept money is held, not applied to the November instalment (William, 3 Dec): the sheet counts the kept amount as paying principal, the app shows that principal still owed and the kept money still held." },
-  { member: 'any', check: 'kept in bank', reason: 'Kept money is held and matches the sheet.' },
-];
+  ];
 const explain = (member, check) => (KNOWN.find((k) => (k.member === member || k.member === 'any') && k.check === check) || {}).reason || null;
 
 async function main() {
@@ -81,6 +75,10 @@ async function main() {
   const savingsReport = buildSavingsReport(savings);
   const loansReport = buildLoansReport(loans);
   const retained = await listRetained(scope);
+  const MemberCredit = require('../models/MemberCredit');
+  const usedRows = await MemberCredit.find({ ...scope, purpose: 'retained_loan', kind: 'applied_loan', archived: { $ne: true } });
+  const keptUsed = new Map();
+  for (const r of usedRows) keptUsed.set(String(r.userId), r2((keptUsed.get(String(r.userId)) || 0) - r.amount));
 
   const rows = []; // { member, check, app, sheet, status, reason }
   const add = (member, check, app, sheet, tol = TOL) => {
@@ -113,8 +111,11 @@ async function main() {
       const doc2 = loans.find((l) => String(l.userId._id || l.userId) === id);
       const appInterest = doc2 ? r2(doc2.installments.filter((i) => addMonths(loan.monthTaken, i.month) <= '2026-11').reduce((s, i) => s + (i.interest || 0), 0)) : 0;
       add(m.name, 'interest charged to date', appInterest, sheetInterest, 1);
+      // Kept money = still held + already used on this loan's instalments (the sheet's O3 figure).
       const k = retained.find((e) => e.userId === id);
-      add(m.name, 'kept in bank', k ? k.balance : 0, loan.keptAmount || 0);
+      const used = keptUsed.get(id) || 0;
+      add(m.name, 'kept money (held + used)', r2((k ? k.balance : 0) + used), loan.keptAmount || 0);
+      if (loan.keptAmount) rows.push({ member: m.name, check: 'kept money still held (info)', app: k ? k.balance : 0, sheet: r2(loan.keptAmount - used), status: 'pass', reason: null });
     }
     // Fines: only what the seed writes (November penalties are for the walkthrough's review).
     const mine = fines.filter((f) => String(f.userId) === id);
