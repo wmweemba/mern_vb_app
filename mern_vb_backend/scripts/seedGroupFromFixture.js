@@ -100,7 +100,7 @@ function printPlan(plan, fx, matched, creating) {
   console.log(`   Roster: ${fx.members.length} in the fixture, ${matched} matched to existing logins, ${fx.members.length - matched} profiles ${creating ? 'will be created' : 'to create'}`);
   console.log(`\n   Bank before the two later receipts (excluding the opening balance): ${money(plan.projectedBeforeLater)}`);
   console.log(`   Agreed balance (O4): ${money(plan.target)}`);
-  console.log(`   Difference to the agreed balance (nothing is posted for it): ${money(plan.gap)}  ${plan.gapOk ? 'within the limit' : `OVER K${GAP_LIMIT}: STOP and ask William`}`);
+  console.log(`   Gap, posted first as "Cycle 1 carry-over (opening balance agreed for the demo)": ${money(plan.gap)}  ${plan.gapOk ? 'OK' : `OVER K${GAP_LIMIT}: needs --accept-gap`}`);
   console.log(`   Later receipts posted after the check: ${money(plan.laterCash)}  -> final ${money(plan.target + plan.laterCash)}`);
   const counts = {};
   for (const i of plan.issues) counts[i.kind] = (counts[i.kind] || 0) + 1;
@@ -146,10 +146,11 @@ async function main() {
   console.log(`\n   Group: ${group ? `${group.name} (${group._id})` : '(to be created)'}`);
   printPlan(plan, fx, matched.size, true);
 
-  // No opening balance is posted (William, 2 Dec). The difference to the agreed K150,456.80 is reported;
-  // over K5,000 it stops the run and goes to William.
-  if (!plan.gapOk) {
-    console.error(`\n   STOP: the main balance would be ${money(plan.projectedBeforeLater)}, ${money(plan.gap)} short of the agreed ${money(plan.target)} (limit K${GAP_LIMIT}). Nothing written. Take it to William.\n`);
+  // A gap over K5,000 stops the run until William accepts that exact figure: --accept-gap <amount>.
+  // William accepted K24,541.79 for the demo on 3 Dec (members left balances in the bank at the end of cycle 1).
+  const accepted = args['accept-gap'] !== undefined && args['accept-gap'] !== true && Math.abs(Number(args['accept-gap']) - plan.gap) < 0.01;
+  if (!plan.gapOk && !accepted) {
+    console.error(`\n   STOP: the gap ${money(plan.gap)} is over K${GAP_LIMIT}. Nothing written. Take it to William; he accepts it with --accept-gap ${plan.gap}.\n`);
     await mongoose.disconnect();
     process.exit(2);
   }
@@ -259,7 +260,11 @@ async function execute({ plan, fx, group, args, session }) {
   const stat = { savings: 0, instPay: 0, fines: 0, finesPaid: 0, reviews: 0, addons: 0, credits: 0, loans: 0 };
   const cycleEnd = cycle.endDate;
 
-  const opening = 0;
+  const opening = plan.gap;
+  if (Math.abs(opening) > 0.004) {
+    await logTransaction({ userId: recordedBy, type: 'cycle_reset', amount: opening, note: 'Cycle 1 carry-over (opening balance agreed for the demo)', groupId, createdAt: plan.cycleStart }, session);
+    bank.delta += opening;
+  }
 
   // Atlas allows a transaction 60 seconds, so the independent writes are batched and the bank change is
   // added up and written once (through updateBankBalance) before the check and at the end.
@@ -302,7 +307,7 @@ async function execute({ plan, fx, group, args, session }) {
   const checkpoint = async () => {
     await flushNonLater();
     const b = await BankBalance.findOne({ groupId }).session(session);
-    if (Math.abs(b.balance - plan.projectedBeforeLater) > 0.005) throw new Error(`Bank balance before the later receipts is ${b.balance}, the plan projected ${plan.projectedBeforeLater}`);
+    if (Math.abs(b.balance - plan.target) > 0.005) throw new Error(`Bank balance before the later receipts is ${b.balance}, expected ${plan.target}`);
     checkpointDone = true;
   };
 
@@ -360,7 +365,7 @@ async function execute({ plan, fx, group, args, session }) {
     `members: ${fx.members.length} (${created} profiles created, ${fx.members.length - created} existing logins reused)`,
     `savings ${stat.savings}, loans ${stat.loans}, instalment payments ${stat.instPay}, fines ${stat.fines + (stat.reviewFines || 0)} issued / ${stat.finesPaid} paid`,
     `reviews applied ${stat.reviews}, arrears add-ons ${stat.addons}, credit rows ${stat.credits}`,
-    `no opening balance posted; main balance before the later receipts differs from the agreed figure by ${money(plan.gap)}`,
+    `opening balance posted: ${money(opening)}`,
   ];
   return { lines };
 }

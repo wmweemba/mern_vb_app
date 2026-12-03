@@ -34,7 +34,12 @@ const KNOWN = [
   { member: 'Idah Nambeya', check: 'interest charged to date', reason: 'Re-spread schedule: the sheet charges interest on earlier penalties; the app charges the printed interest plus arrears add-ons.' },
   { member: 'Kasonde Mpanga', check: 'interest charged to date', reason: 'Re-spread schedule: the sheet charges interest on earlier penalties; the app charges the printed interest plus arrears add-ons.' },
   { member: "Patricia Nga'ndu", check: 'interest charged to date', reason: 'Re-spread schedule: the sheet charges interest on earlier penalties; the app charges the printed interest plus arrears add-ons.' },
-  { member: 'any', check: 'kept in bank', reason: 'Kept money was applied to the November instalments (F1 treatment, William 2 Dec): the app shows what is still held.' },
+  { member: 'Veronique Wanya', check: 'principal balance', reason: "Kept money is held, not applied to the November instalment (William, 3 Dec): the sheet counts the kept amount as paying principal, the app shows that principal still owed and the kept money still held." },
+  { member: 'William Mweemba', check: 'principal balance', reason: "Kept money is held, not applied to the November instalment (William, 3 Dec): the sheet counts the kept amount as paying principal, the app shows that principal still owed and the kept money still held." },
+  { member: 'Chilala Jere Kabaso', check: 'principal balance', reason: "Kept money is held, not applied to the November instalment (William, 3 Dec): the sheet counts the kept amount as paying principal, the app shows that principal still owed and the kept money still held." },
+  { member: 'Naomi Sakala', check: 'principal balance', reason: "Kept money is held, not applied to the November instalment (William, 3 Dec): the sheet counts the kept amount as paying principal, the app shows that principal still owed and the kept money still held." },
+  { member: 'Aimee Wanya', check: 'principal balance', reason: "Kept money is held, not applied to the November instalment (William, 3 Dec): the sheet counts the kept amount as paying principal, the app shows that principal still owed and the kept money still held." },
+  { member: 'any', check: 'kept in bank', reason: 'Kept money is held and matches the sheet.' },
 ];
 const explain = (member, check) => (KNOWN.find((k) => (k.member === member || k.member === 'any') && k.check === check) || {}).reason || null;
 

@@ -57,7 +57,10 @@ function balanceEffect(type, amount) {
     case 'loan':
     case 'payout':
       return -amount;
+    // A cycle_reset carries the opening balance it posted (amount 0 for an ordinary reset, so existing
+    // groups do not move). auditCurrentCycle.js already counted it this way.
     case 'cycle_reset':
+      return amount;
     case 'social_fund_credit':
     case 'social_fund_debit':
     // Generic named-fund movements. Excluded from the main lending pool for the
