@@ -96,7 +96,7 @@ export default function TopBar() {
               <DropdownMenuSeparator />
             </>
           )}
-          <DropdownMenuItem onClick={() => { if (adminMode) toggleAdminMode(); navigate('/settings'); }}>
+          <DropdownMenuItem onClick={() => { if (adminMode) toggleAdminMode(); navigate('/account'); }}>
             Account Settings
           </DropdownMenuItem>
           <DropdownMenuItem
