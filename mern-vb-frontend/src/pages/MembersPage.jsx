@@ -65,8 +65,15 @@ function MemberRow({ member, canSeeStatus, canEdit, onEdit, onSendInvite, credit
     }
   }
 
+  // Credit and kept-loan money are shown only when there is something to show (a K0 net credit is hidden).
+  const creditBalance = Number(credit?.balance) || 0;
+  const keptTotal = (credit?.retained || []).reduce((s, r) => s + r.balance, 0);
+  const creditParts = [];
+  if (Math.abs(creditBalance) > 0.004) creditParts.push(`Credit ${formatK(creditBalance)}`);
+  if (keptTotal > 0.004) creditParts.push(`Kept for loan ${formatK(keptTotal)}`);
+
   return (
-    <div className="flex items-center gap-3 py-3 border-b border-border-default last:border-b-0">
+    <div className="flex flex-wrap items-center gap-x-3 gap-y-1 py-3 border-b border-border-default last:border-b-0">
       <div
         className="w-10 h-10 rounded-full flex items-center justify-center flex-shrink-0 text-sm font-bold"
         style={{ backgroundColor: color.bg, color: color.text }}
@@ -105,14 +112,13 @@ function MemberRow({ member, canSeeStatus, canEdit, onEdit, onSendInvite, credit
           <Send size={13} className={sending ? 'animate-pulse' : ''} />
         </button>
       )}
-      {credit && (
+      {creditParts.length > 0 && (
         <button
           type="button"
           onClick={() => onViewCredit(member)}
-          className="text-xs font-medium text-text-secondary border border-border-default rounded-full px-3 py-1 hover:bg-surface-page transition-colors flex-shrink-0"
+          className="order-last basis-full ml-[3.25rem] sm:order-none sm:basis-auto sm:ml-0 max-w-full text-left text-xs font-medium text-text-secondary border border-border-default rounded-2xl sm:rounded-full px-3 py-1 hover:bg-surface-page transition-colors"
         >
-          Credit {formatK(credit.balance)}
-          {credit.retained?.length > 0 && ` · Kept for loan ${formatK(credit.retained.reduce((s, r) => s + r.balance, 0))}`}
+          {creditParts.join(' · ')}
         </button>
       )}
       <RoleBadge role={member.role} />
