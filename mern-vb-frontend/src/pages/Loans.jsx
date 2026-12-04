@@ -350,9 +350,9 @@ const Loans = () => {
               className="scroll-mt-4 bg-surface-card rounded-lg mb-2 border border-border-default px-4"
             >
               <AccordionTrigger className="py-4">
-                <div className="flex items-center gap-2 w-full">
+                <div className="flex items-center gap-2 flex-1 min-w-0">
                   <FaMoneyBillWave className="text-text-secondary flex-shrink-0" />
-                  <span className="text-left">
+                  <span className="text-left min-w-0 break-words">
                     <span className="font-semibold text-text-primary">{loan.userId?.name}</span>
                     {loan.retainedBalance > 0 && (
                       <span className="block text-xs font-normal text-text-secondary">Kept in bank {formatK(loan.retainedBalance)}</span>
@@ -361,7 +361,7 @@ const Loans = () => {
                   {loan.forced && (
                     <span className="px-3 py-1 rounded-full text-xs font-semibold uppercase tracking-wide bg-trial-bg text-trial-text">Forced</span>
                   )}
-                  <span className="ml-auto font-bold text-text-primary">
+                  <span className="ml-auto font-bold text-text-primary flex-shrink-0 whitespace-nowrap">
                     K{Number(loan.accrualMode === 'revolving' ? (loan.principalBalance || 0) + (loan.interestOutstanding || 0) : loan.amount).toLocaleString()}
                   </span>
                   <StatusBadge fullyPaid={loan.fullyPaid} />
@@ -385,7 +385,6 @@ const Loans = () => {
                     </div>
                     <div className="rounded-md border border-border-default overflow-hidden">
                       {(() => {
-                        let runningBalance = loan.amount;
                         return loan.installments.map(inst => {
                           const paidAmount = inst.paidAmount || 0;
                           const isPartial = paidAmount > 0 && !inst.paid;
@@ -393,8 +392,8 @@ const Loans = () => {
                           const principalRemaining = isPartial
                             ? Math.max(0, inst.principal - Math.max(0, paidAmount - inst.interest))
                             : 0;
-                          runningBalance -= inst.principal;
-                          const outstandingBalance = Math.max(0, runningBalance);
+                          // What is still due on this instalment (its total, penalties included, less what has been paid).
+                          const outstandingBalance = Math.max(0, Math.round(((inst.total || 0) - paidAmount) * 100) / 100);
                           return (
                             <div key={inst.month} className="flex flex-wrap justify-between px-3 py-2 border-b border-border-default last:border-b-0 text-xs items-center gap-x-3 gap-y-1 bg-surface-card">
                               <span className="font-medium text-text-primary">Month {inst.month}</span>
@@ -405,7 +404,7 @@ const Loans = () => {
                                 {inst.paid ? <FaCheckCircle /> : <FaTimesCircle />}
                               </span>
                               <span className="text-amount-positive font-semibold">Paid: K{Number(paidAmount).toLocaleString()}</span>
-                              <span className="font-semibold text-text-primary">Bal: K{outstandingBalance.toLocaleString()}</span>
+                              <span className="font-semibold text-text-primary">Owed: K{outstandingBalance.toLocaleString()}</span>
                               {isPartial && (
                                 <span className="w-full text-status-pending-text mt-0.5">
                                   Interest: {interestPaid ? 'Paid ✓' : `K${Number(paidAmount).toLocaleString()} paid`}
