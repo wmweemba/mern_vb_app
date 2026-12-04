@@ -5,6 +5,11 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+- **Account page (`/account`).** "Account Settings" in the avatar menu now opens Clerk's prebuilt `<UserProfile />` inside the app shell (it used to open the group Settings page, which is still in the sidebar). Users can update their profile and email and, where the Clerk instance has the password attribute enabled, set or change their password. Sections shown are decided by the Clerk instance settings, not by app code.
+
 ## [3.26.0] - 2026-12-02
 
 Kamesha Phase E (plan: `docs/plan_kamesha_phase_e.md`). Every rule is behind a group setting and the defaults keep today's behaviour, so existing groups are unchanged. Walked through in a browser at 1280px and 375px on dev.

@@ -43,6 +43,7 @@ jest.mock('../pages/Users', () => () => null);
 jest.mock('../pages/MembersPage', () => () => null);
 jest.mock('../pages/UpgradePage', () => () => null);
 jest.mock('../pages/Settings', () => () => null);
+jest.mock('../pages/Account', () => () => null);
 jest.mock('../pages/SignIn', () => () => null);
 jest.mock('../pages/SignUp', () => () => null);
 jest.mock('../pages/Onboarding', () => () => null);

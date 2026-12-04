@@ -13,6 +13,7 @@ import Users from './pages/Users';
 import MembersPage from './pages/MembersPage';
 import UpgradePage from './pages/UpgradePage';
 import Settings from './pages/Settings';
+import Account from './pages/Account';
 import AppShell from './components/layout/AppShell';
 import SignInPage from './pages/SignIn';
 import SignUpPage from './pages/SignUp';
@@ -181,6 +182,11 @@ function AppRoutes() {
       <Route path="/settings" element={
         <ProtectedRoute>
           <Layout><Settings /></Layout>
+        </ProtectedRoute>
+      } />
+      <Route path="/account/*" element={
+        <ProtectedRoute>
+          <Layout><Account /></Layout>
         </ProtectedRoute>
       } />
       <Route path="/upgrade" element={
