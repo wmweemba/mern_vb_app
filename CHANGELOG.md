@@ -7,8 +7,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [3.27.0] - 2026-12-04
+
+Kamesha Phase F (plan: `docs/plan_kamesha_phase_f.md`): the Kamesha demo group on the demo environment, built from Uche's workbook, plus an in-app Account page and four display fixes found in the demo walkthrough. The demo data itself lives only in the Atlas demo database; the fixture stays on Drive. The Account page passed a 1280px and 375px walkthrough on dev. The four display fixes passed the frontend tests but were not walked through in a browser before release (the local preview sign-in failed); William walks them through on the demo after this deploy.
+
 ### Added
 - **Account page (`/account`).** "Account Settings" in the avatar menu now opens Clerk's prebuilt `<UserProfile />` inside the app shell (it used to open the group Settings page, which is still in the sidebar). Users can update their profile and email and, where the Clerk instance has the password attribute enabled, set or change their password. Sections shown are decided by the Clerk instance settings, not by app code.
+- **Kamesha demo scripts.** `scripts/extractKameshaWorkbook.js` turns the workbook into a fixture outside the repo, with control totals. `scripts/seedGroupFromFixture.js` seeds a `ZZZ_TEST` or Kamesha group in one transaction (dry run by default; refuses the production URI with no override; an opening-balance gap over K5,000 needs `--accept-gap <exact amount>`; `--wipe` resets the group through `groupScopedModels`). `scripts/compareKameshaDemo.js` compares the seeded group with the sheet (read-only; pass, explained or unexplained per check). Runbook: `docs/runbook_kamesha_demo_run.md`.
+
+### Fixed
+- Members page on mobile: a long credit or kept-money badge no longer widens the page; it sits on its own line and the role tag stays visible.
+- Loans page on mobile: a long member name wraps, so the expand arrow stays inside the card.
+- A member's credit badge is hidden when their net credit is K0.
+- Loan schedule rows show "Owed" (the instalment total less what was paid) instead of a running principal, which read "Bal: K0" on an unpaid final instalment, including every one-month and forced loan.
+- `auditBankBalance.js` counts a `cycle_reset` opening balance. Existing groups' resets are K0, so their audits do not move.
 
 ## [3.26.0] - 2026-12-02
 
