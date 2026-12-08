@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [3.27.1] - 2026-12-08
+
+### Changed
+- **Fines & Penalties is a full report page (`/reports/fines`)** instead of a modal that did not scroll and cut off the Status column. Summary cards (issued, paid, unpaid, voided), filters by member (officers), status and issue date (kept in the URL), a table on desktop and cards on mobile, and Excel/PDF download of the filtered list. Officers keep edit (unpaid only), void and delete; members see their own fines read-only. The Reports card, the Operations action and the mobile quick action all open the page, and the Reports card gained Excel and PDF buttons. Frontend only. Walked through at 1280px and 375px by the coding agent and by William.
+
 ## [3.27.0] - 2026-12-04
 
 Kamesha Phase F (plan: `docs/plan_kamesha_phase_f.md`): the Kamesha demo group on the demo environment, built from Uche's workbook, plus an in-app Account page and four display fixes found in the demo walkthrough. The demo data itself lives only in the Atlas demo database; the fixture stays on Drive. The Account page passed a 1280px and 375px walkthrough on dev. The four display fixes passed the frontend tests but were not walked through in a browser before release (the local preview sign-in failed); William walks them through on the demo after this deploy.
