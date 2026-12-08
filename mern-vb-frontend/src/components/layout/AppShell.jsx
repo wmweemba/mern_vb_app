@@ -11,7 +11,6 @@ import ChangePasswordModal from '../ui/ChangePasswordModal';
 import ManagePaymentModal from '../ui/ManagePaymentModal';
 import AddFineModal from '../ui/AddFineModal';
 import BeginNewCycleModal from '../ui/BeginNewCycleModal';
-import FinesModal from '../ui/FinesModal';
 import { DollarSign, PiggyBank, CreditCard, Landmark, AlertTriangle, Eye, X, ArrowUpRight, RefreshCw } from 'lucide-react';
 import HelpSupport from '../support/HelpSupport';
 
@@ -35,7 +34,6 @@ export default function AppShell({ children }) {
   const [showPayment, setShowPayment] = useState(false);
   const [showFine, setShowFine] = useState(false);
   const [showNewCycle, setShowNewCycle] = useState(false);
-  const [showFinesModal, setShowFinesModal] = useState(false);
 
   // Action sheet state (the + button on mobile)
   const [showActionSheet, setShowActionSheet] = useState(false);
@@ -46,7 +44,7 @@ export default function AppShell({ children }) {
     { label: 'Record Payment', icon: CreditCard, roles: ['admin', 'treasurer', 'loan_officer'], action: () => { setShowActionSheet(false); setShowPayment(true); } },
     { label: 'Record Payout', icon: ArrowUpRight, roles: ['admin', 'treasurer', 'loan_officer'], action: () => { setShowActionSheet(false); setShowPayment(true); } },
     { label: 'Issue Fine / Penalty', icon: AlertTriangle, roles: ['admin', 'treasurer', 'loan_officer'], action: () => { setShowActionSheet(false); setShowFine(true); } },
-    { label: 'View Fines & Penalties', icon: Eye, roles: ['admin', 'treasurer', 'loan_officer'], action: () => { setShowActionSheet(false); setShowFinesModal(true); } },
+    { label: 'View Fines & Penalties', icon: Eye, roles: ['admin', 'treasurer', 'loan_officer'], action: () => { setShowActionSheet(false); navigate('/reports/fines'); } },
     { label: 'Manage Bank Balance', icon: Landmark, roles: ['admin', 'treasurer'], action: () => { setShowActionSheet(false); setShowBankBalance(true); } },
     { label: 'Begin New Cycle', icon: RefreshCw, roles: ['admin'], action: () => { setShowActionSheet(false); setShowNewCycle(true); } },
   ];
@@ -103,7 +101,6 @@ export default function AppShell({ children }) {
       <ChangePasswordModal open={showChangePassword} onClose={() => setShowChangePassword(false)} />
       <ManagePaymentModal open={showPayment} onClose={() => setShowPayment(false)} />
       <AddFineModal open={showFine} onClose={() => setShowFine(false)} />
-      <FinesModal open={showFinesModal} onClose={() => setShowFinesModal(false)} />
       <BeginNewCycleModal
         isOpen={showNewCycle}
         onClose={() => setShowNewCycle(false)}

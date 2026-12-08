@@ -66,7 +66,6 @@ jest.mock('../components/ui/ChangePasswordModal', () => () => null);
 jest.mock('../components/ui/ManagePaymentModal', () => () => null);
 jest.mock('../components/ui/AddFineModal', () => () => null);
 jest.mock('../components/ui/BeginNewCycleModal', () => () => null);
-jest.mock('../components/ui/FinesModal', () => () => null);
 
 import App from '../App';
 

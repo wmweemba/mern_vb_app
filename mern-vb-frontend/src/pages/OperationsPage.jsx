@@ -18,7 +18,6 @@ import {
 import { useAuth } from '../store/auth';
 import ManagePaymentModal from '../components/ui/ManagePaymentModal';
 import AddFineModal from '../components/ui/AddFineModal';
-import FinesModal from '../components/ui/FinesModal';
 import ManageBankBalanceModal from '../components/ui/ManageBankBalanceModal';
 import BeginNewCycleModal from '../components/ui/BeginNewCycleModal';
 import CreditModal from '../components/credit/CreditModal';
@@ -36,7 +35,6 @@ export default function OperationsPage() {
   const [showPayment, setShowPayment] = useState(false);
   const [paymentType, setPaymentType] = useState('repayment');
   const [showFine, setShowFine] = useState(false);
-  const [showFinesModal, setShowFinesModal] = useState(false);
   const [showBankBalance, setShowBankBalance] = useState(false);
   const [showNewCycle, setShowNewCycle] = useState(false);
   const [showContribution, setShowContribution] = useState(false);
@@ -125,7 +123,7 @@ export default function OperationsPage() {
           title: 'View & Manage Fines',
           description: 'Review all fines, edit amounts, or void cancelled penalties',
           roles: ['admin', 'treasurer', 'loan_officer'],
-          action: () => setShowFinesModal(true),
+          action: () => navigate('/reports/fines'),
         },
       ],
     },
@@ -225,10 +223,6 @@ export default function OperationsPage() {
       <AddFineModal
         open={showFine}
         onClose={() => setShowFine(false)}
-      />
-      <FinesModal
-        open={showFinesModal}
-        onClose={() => setShowFinesModal(false)}
       />
       <ManageBankBalanceModal
         open={showBankBalance}

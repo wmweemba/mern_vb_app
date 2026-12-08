@@ -246,7 +246,7 @@ const Loans = () => {
     try {
       const res = await axios.get(`${API_BASE_URL}/loans`);
       setLoans(res.data);
-    } catch (err) {
+    } catch {
       setError('Failed to load loans');
     } finally {
       setLoading(false);

@@ -9,6 +9,7 @@ import Thresholds from './pages/Thresholds';
 import PenaltyReview from './pages/PenaltyReview';
 import Reports from './pages/Reports';
 import ReportView from './pages/ReportView';
+import Fines from './pages/Fines';
 import Users from './pages/Users';
 import MembersPage from './pages/MembersPage';
 import UpgradePage from './pages/UpgradePage';
@@ -149,6 +150,11 @@ function AppRoutes() {
       <Route path="/reports" element={
         <ProtectedRoute>
           <Layout><Reports /></Layout>
+        </ProtectedRoute>
+      } />
+      <Route path="/reports/fines" element={
+        <ProtectedRoute>
+          <Layout><Fines /></Layout>
         </ProtectedRoute>
       } />
       <Route path="/reports/contribution/:typeId" element={
