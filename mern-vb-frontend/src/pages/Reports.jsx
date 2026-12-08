@@ -2,10 +2,10 @@ import React, { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import axios from 'axios';
 import { API_BASE_URL } from '../lib/utils';
-import FinesModal from '../components/ui/FinesModal';
 import ReportCard from '../components/reports/ReportCard';
 import { REPORTS, downloadReport } from '../lib/reportDefinitions';
 import { runItemisedDownload } from '../lib/reportDownloads';
+import { downloadFines } from '../lib/fines';
 import { useAuth } from '../store/auth';
 
 const money = (v) => `K${Number(v || 0).toLocaleString()}`;
@@ -15,7 +15,6 @@ const Reports = () => {
   const navigate = useNavigate();
   const [busy, setBusy] = useState({ key: '', format: '' });
   const [error, setError] = useState('');
-  const [showFinesModal, setShowFinesModal] = useState(false);
   // The credit report only appears once the group (or this member) has credit history.
   const [hasCredit, setHasCredit] = useState(false);
   const [interestObligation, setInterestObligation] = useState(null);
@@ -61,6 +60,11 @@ const Reports = () => {
   });
 
   const itemisedDownload = (key, kind, type, format) => run(key, format, () => runItemisedDownload({ kind, type, format, groupName }));
+
+  const finesDownload = (format) => run('fines', format, async () => {
+    const res = await axios.get(`${API_BASE_URL}/payments/fines`);
+    downloadFines({ fines: res.data, isOfficer, groupName, format, filterLabel: 'All fines' });
+  });
 
   const busyFor = (key) => (busy.key === key ? busy.format : null);
   const shortCount = interestObligation?.rows?.filter(r => r.shortfall > 0).length || 0;
@@ -118,13 +122,14 @@ const Reports = () => {
           description={isOfficer
             ? 'View and manage all member fines and penalties.'
             : 'View any fines or penalties issued to your account.'}
-          onView={() => setShowFinesModal(true)}
+          onView={() => navigate('/reports/fines')}
+          onExcel={() => finesDownload('excel')}
+          onPdf={() => finesDownload('pdf')}
+          busy={busyFor('fines')}
         />
       </div>
 
       {error && <div className="text-status-overdue-text mt-3 text-sm">{error}</div>}
-
-      <FinesModal open={showFinesModal} onClose={() => setShowFinesModal(false)} />
     </div>
   );
 };

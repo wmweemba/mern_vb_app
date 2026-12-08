@@ -21,6 +21,7 @@ const AddFineModal = ({ open, onClose }) => {
     try {
       await axios.post(`${API_BASE_URL}/payments/fine`, form);
       setSuccess('Fine / penalty recorded successfully.');
+      window.dispatchEvent(new Event('finesChanged'));
       setForm({ username: '', amount: '', note: '' });
     } catch (err) {
       setError(err.response?.data?.error || 'Failed to record fine / penalty');
