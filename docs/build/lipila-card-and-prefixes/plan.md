@@ -8,7 +8,29 @@ money on `/upgrade`. Card uses the existing attempts model, webhook, poll fallba
 unchanged and remain the fallback of record.
 
 **Repo:** /Users/williammweemba/Dev_Projects/mern_vb_app · **Branch:** build/lipila-card-and-prefixes · **Base:** 1042f11 (main, 2026-12-09; re-read `git log -1 main` at approval and update)
-**Status:** planning
+**Status:** U1–U2 shipped (71da781, 2026-12-09). **Card units U0, U3–U11 PAUSED** (see below).
+
+> **CARD PAUSED — 2026-12-09. Do not build or enable card until this note is removed.**
+> A real K1 production card payment (reference `c360-k1card-1796818629738`, identifier
+> `LPLXC-20261209-121711-784-2416`, wallet "Chama360 Subscriptions" 5429) debited William's card
+> immediately, but the browser stopped on a blank PrimeNetPay 3-D Secure page
+> (`api.cardrest.primenetpay.com/payments/3ds/authenticate/…`), Lipila kept it `Pending` with
+> `externalId: null`, no webhook was sent, and the wallet was never credited. William's earlier K1
+> portal payment link showed the same symptom. Lipila (Bruno Chanda, 2026-12-09 14:50 and 15:29)
+> confirmed it is a known issue they are fixing with their provider, "might take a bit of time",
+> and said **"Do not enable"** card payments yet. Full capture:
+> `~/Dev_Projects/lipila-sandbox-spike/docs/RESULTS.md`.
+>
+> **To resume:** Lipila confirms the fix → William makes one new K1 card payment with
+> `tests/prod-k1-card-initiate.cjs` run in the Chama360 backend container (it worked well for the
+> initiate; the spike's own `.env.production` has no key and production wallets only accept
+> whitelisted IPs) → U0's six values are recorded → card units restart from U3.
+>
+> **Design change required on resume (C8, from this incident):** a card can be charged while
+> Lipila stays `Pending` indefinitely. So a card attempt still pending after 30 min must (a) show
+> as "card stuck at provider" in `listPendingSubscriptionPayments.js` and the super-admin Billing
+> tab, and (b) show the treasurer "If your card was charged, contact support with reference
+> <ref>" instead of only "Try again", so nobody pays twice. Add both to U6/U8/U9 before building.
 **Written:** 2026-12-09 by Opus. **Orchestration:** Opus orchestrates and reviews every gate and
 every `risk: high` diff; Sonnet implements and reports; Haiku only where tagged.
 
@@ -144,9 +166,9 @@ payment.
 
 | ID | Title | Model | Risk | Depends on | Owns (files) | Status |
 |---|---|---|---|---|---|---|
-| U0 | Card facts capture (William runs, Sonnet records) | sonnet | high | — | `~/Dev_Projects/lipila-sandbox-spike/docs/RESULTS.md` (card section only), this plan's Log | todo |
-| U1 | MSISDN: ZICTA ranges + network label | sonnet | high | — | `mern_vb_backend/utils/msisdn.js`, `mern_vb_backend/tests/msisdn.test.js`, `mern_vb_backend/tests/subscriptionPaymentInitiate.test.js` (append) | todo |
-| U2 | Pay card copy for invalid numbers | haiku | low | U1 | `src/features/billing/LipilaPayCard.jsx` (copy + placeholder only) | todo |
+| U0 | Card facts capture (William runs, Sonnet records) | sonnet | high | — | `~/Dev_Projects/lipila-sandbox-spike/docs/RESULTS.md` (card section only), this plan's Log | **paused** (first K1 stalled at 3-D Secure) |
+| U1 | MSISDN: ZICTA ranges + network label | sonnet | high | — | `mern_vb_backend/utils/msisdn.js`, `mern_vb_backend/tests/msisdn.test.js`, `mern_vb_backend/tests/subscriptionPaymentInitiate.test.js` (append) | done (71da781) |
+| U2 | Pay card copy for invalid numbers | haiku | low | U1 | `src/features/billing/LipilaPayCard.jsx` (copy + placeholder only) | done (71da781) |
 | U3 | Model: payment method + checkout URL | sonnet | high | G1 | `models/SubscriptionPayment.js`, `tests/subscriptionPaymentModel.test.js` (new) | todo |
 | U4 | Lipila client: `initiateCardCollection` | sonnet | high | G1 | `utils/lipilaClient.js`, `tests/lipilaClient.test.js` | todo |
 | U5 | Initiate: card branch, resume, kill switch | sonnet | high | U3 U4 U0 | `controllers/subscriptionPaymentController.js`, `tests/subscriptionPaymentInitiate.test.js` | todo |
@@ -462,6 +484,13 @@ prefixed `ZZZ_TEST`, clean up with `--delete`). Backend `LIPILA_ENABLED=true`,
 
 - 2026-12-09 plan written (Opus). Root cause verified in code and against Lipila's reply; ZICTA
   ranges read from the ITU filing.
+- 2026-12-09 U1+U2 built by Sonnet, reviewed by Opus, Verification Loop green (backend 682/682,
+  frontend 156/156, build OK). Customer's real number replaced by a made-up 057 number before push.
+  Pushed `71da781`; Coolify deployed 11:40 UTC; container check confirmed `0571234567` normalises.
+  Simon paid K300 by Airtel Money at 11:46 UTC; Grace's group extended to 2027-01-09 by webhook.
+- 2026-12-09 U0 K1 production card test stalled at PrimeNetPay 3-D Secure (card debited, Lipila
+  Pending, wallet not credited). Lipila: "Do not enable" card until their provider fix. Card
+  units paused; see the banner at the top.
 
 ## Next session
 
