@@ -1,16 +1,35 @@
-// Zambian mobile numbers: MTN 096/076, Airtel 097/077, Zamtel 095/075.
-// Lipila expects 2609XXXXXXXX / 2607XXXXXXXX — 12 digits, no '+'.
-// Ported verbatim from BazaBooks (client/src/lib/billing/msisdn.js), ESM -> CommonJS.
+// Zambian mobile numbers per ZICTA's numbering plan (ITU notice 24.XII.2024):
+// 9-digit NSN after +260; mobile NDCs are 5x, 7x and 91-99 (90 is premium-rate).
+// Assigned today: Zamtel 95/75 (55 reserved), MTN 96/76 (56 reserved),
+// Airtel 97/77/57, Beeline 98 (58/78 reserved). We validate the RANGE, not the
+// operator list, so a newly launched prefix works without a deploy.
+// Lipila expects 260XXXXXXXXX: 12 digits, no '+'.
+const MOBILE_NSN = /^(?:5\d|7\d|9[1-9])\d{7}$/;
+
 function normalizeZambianMsisdn(input) {
-  const digits = String(input || '').replace(/[\s\-()+]/g, '');
-  let n = digits;
-  if (/^0[79]\d{8}$/.test(n)) n = `260${n.slice(1)}`;
-  else if (/^[79]\d{8}$/.test(n)) n = `260${n}`;
-  return /^260[79][5-7]\d{7}$/.test(n) ? n : null;
+  let d = String(input || '').replace(/[\s\-().]/g, '');
+  if (d.startsWith('+')) d = d.slice(1);
+  if (d.startsWith('00260')) d = d.slice(5);
+  else if (d.startsWith('260') && d.length === 12) d = d.slice(3);
+  else if (d.startsWith('0') && d.length === 10) d = d.slice(1);
+  if (!/^\d{9}$/.test(d) || !MOBILE_NSN.test(d)) return null;
+  return `260${d}`;
+}
+
+const NETWORKS = {
+  '95': 'Zamtel', '75': 'Zamtel', '55': 'Zamtel',
+  '96': 'MTN', '76': 'MTN', '56': 'MTN',
+  '97': 'Airtel', '77': 'Airtel', '57': 'Airtel',
+  '98': 'Beeline', '78': 'Beeline', '58': 'Beeline',
+};
+
+// Display only (D-P3). Original allocation; ported numbers may differ.
+function networkForMsisdn(msisdn) {
+  return NETWORKS[String(msisdn || '').slice(3, 5)] || null;
 }
 
 function maskMsisdn(msisdn) {
   return msisdn ? `•••${String(msisdn).slice(-3)}` : '';
 }
 
-module.exports = { normalizeZambianMsisdn, maskMsisdn };
+module.exports = { normalizeZambianMsisdn, maskMsisdn, networkForMsisdn };

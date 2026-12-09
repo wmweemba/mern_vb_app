@@ -389,4 +389,12 @@ describe('POST /api/billing/lipila/initiate', () => {
     const res = await request(app).post('/api/billing/lipila/initiate').send({ plan: 'starter', msisdn: VALID_MSISDN });
     expect(res.status).toBe(201);
   });
+  test('05x Airtel number passes validation and reaches Lipila as 260571234567', async () => {
+    const group = await makeGroup();
+    setAuth({ groupId: group._id });
+    const res = await request(app).post('/api/billing/lipila/initiate').send({ plan: 'starter', msisdn: '0571234567' });
+    expect(res.status).toBe(201);
+    expect(initiateCollection).toHaveBeenCalledTimes(1);
+    expect(initiateCollection.mock.calls[0][0].msisdn).toBe('260571234567');
+  });
 });

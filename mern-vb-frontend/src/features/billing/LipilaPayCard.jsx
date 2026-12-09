@@ -34,7 +34,7 @@ function failureMessage(failureKind) {
 function initiateErrorMessage(code, data) {
   switch (code) {
     case 'INVALID_MSISDN':
-      return 'Enter an MTN, Airtel or Zamtel number';
+      return 'Enter a Zambian mobile number, like 0971234567 or 0571234567';
     case 'PLAN_TOO_SMALL':
       return `Your group has ${data?.activeCount ?? '?'} members. This plan covers up to ${data?.memberLimit ?? '?'}.`;
     case 'ATTEMPT_IN_PROGRESS':
@@ -310,7 +310,7 @@ export default function LipilaPayCard({ plan, enabled, checkedLatest, resumedAtt
             setMsisdn(e.target.value);
             setError('');
           }}
-          placeholder="e.g. 0979645911"
+          placeholder="e.g. 0971234567"
           className={inputClass}
         />
       </div>

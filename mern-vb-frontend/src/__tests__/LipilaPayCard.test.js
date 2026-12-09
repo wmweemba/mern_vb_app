@@ -174,7 +174,7 @@ describe('LipilaPayCard', () => {
     fireEvent.click(screen.getByRole('button', { name: /pay now/i }));
 
     await waitFor(() =>
-      expect(screen.getByText(/Enter an MTN, Airtel or Zamtel number/)).toBeInTheDocument()
+      expect(screen.getByText(/Enter a Zambian mobile number/)).toBeInTheDocument()
     );
   });
 
