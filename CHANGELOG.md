@@ -15,6 +15,7 @@ Plan: `docs/plan_cycle_start_date.md`. From a support ticket (Grocery Savings Gr
 ### Fixed
 - Entries dated on the day a cycle opened were rejected, because the check compared times instead of Lusaka calendar days.
 - The Close button after a successful cycle reset did nothing.
+- Fund expenses ignored the date picked in the form and were always recorded as today. The chosen date is now saved on the expense and its Transaction, and must fall within the open cycle, like contributions. Expenses recorded before this fix keep the day they were entered.
 
 ## [3.27.1] - 2026-12-08
 

@@ -3,6 +3,7 @@ const GroupMember = require('../models/GroupMember');
 const GroupFund = require('../models/GroupFund');
 const FundExpense = require('../models/FundExpense');
 const { logTransaction } = require('./transactionController');
+const { resolveEntryDate } = require('../utils/cycleHelpers');
 const { sendServerError } = require('../utils/sendServerError');
 
 // Reserved fund keys. `app_subscription` is seeded for every group regardless of
@@ -76,12 +77,13 @@ exports.updateFund = async (req, res) => {
 };
 
 /**
- * Record a debit against a named fund. `fundId` in the body selects the pot;
+ * Record a debit against a named fund. An optional `date` backdates it within the
+ * open cycle (the routes already limit this to admin and treasurer). `fundId` in the body selects the pot;
  * omitting it falls back to the group's social fund so the deprecated
  * /social-fund/expense route keeps working unchanged.
  */
 exports.recordExpense = async (req, res) => {
-  const { amount, description, category, beneficiaryMemberId, beneficiaryName, fundId } = req.body;
+  const { amount, description, category, beneficiaryMemberId, beneficiaryName, fundId, date } = req.body;
 
   const session = await mongoose.startSession();
   try {
@@ -90,6 +92,7 @@ exports.recordExpense = async (req, res) => {
       const amt = Number(amount);
       if (!amt || amt <= 0) throw Object.assign(new Error('Invalid amount'), { status: 400 });
       if (!description || !description.trim()) throw Object.assign(new Error('Description is required'), { status: 400 });
+      const expenseDate = await resolveEntryDate(req.groupId, date, session);
 
       const fund = fundId
         ? await GroupFund.findOne({ _id: fundId, ...req.groupScope }).session(session)
@@ -119,6 +122,7 @@ exports.recordExpense = async (req, res) => {
         beneficiaryMemberId: beneficiary ? beneficiary._id : null,
         beneficiaryName: beneficiary ? null : (beneficiaryName || null),
         recordedBy: req.memberId,
+        date: expenseDate,
       }], { session, ordered: true });
 
       // Transaction.userId is required — beneficiary if present, else the recorder.
@@ -131,6 +135,7 @@ exports.recordExpense = async (req, res) => {
         referenceId: expense._id,
         note: `${fund.name} expense: ${description.trim()}`,
         groupId: req.groupId,
+        createdAt: expenseDate,
       }, session);
 
       await updateFundBalance(fund._id, -amt, session);

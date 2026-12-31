@@ -52,6 +52,7 @@ const RecordSocialFundExpenseForm = ({ onSuccess, initialFundId = null, formId =
         amount: form.amount,
         category: form.category,
         description: form.description,
+        ...(form.date ? { date: form.date } : {}),
         ...(form.beneficiaryName ? { beneficiaryName: form.beneficiaryName } : {}),
       };
       await axios.post(`${API_BASE_URL}/funds/expenses`, payload);
@@ -119,14 +120,16 @@ const RecordSocialFundExpenseForm = ({ onSuccess, initialFundId = null, formId =
       </div>
 
       <div>
-        <label className={labelCls}>Date</label>
+        <label htmlFor={`${formId}-date`} className={labelCls}>Date paid</label>
         <input
+          id={`${formId}-date`}
           name="date"
           value={form.date}
           onChange={handleChange}
           type="date"
           className={inputCls}
         />
+        <p className="text-xs text-text-secondary mt-1">Leave blank for today.</p>
       </div>
 
       <div>
