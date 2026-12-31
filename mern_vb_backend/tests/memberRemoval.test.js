@@ -132,3 +132,42 @@ test('a joined member can be renamed but not re-emailed, and names stay distinct
   expect((await admin('put', `/users/${BOB}`, { email: 'x@example.com' })).status).toBe(409);
   expect((await admin('put', `/users/${BOB}`, { name: 'Ann Admin' })).status).toBe(409);
 });
+
+const mintInvite = async () => {
+  const token = jwt.sign({ groupId: String(GROUP), role: 'member', name: 'Bob Phiri' }, process.env.INVITE_JWT_SECRET, { algorithm: 'HS256' });
+  await InviteToken.create({ token, groupId: GROUP, role: 'member', name: 'Bob Phiri', invitedBy: ADMIN, expiresAt: new Date(Date.now() + 1e6) });
+  return token;
+};
+
+test('an invite link with no email cannot bring a removed member back', async () => {
+  const token = await mintInvite();
+  await admin('delete', `/users/${BOB}`);
+  const res = await as('u_bob')('post', '/invites/accept', { token });
+  expect(res.status).toBe(403);
+  expect((await bob()).active).toBe(false);
+});
+
+test('accepting one invite twice at once creates one member and no server error', async () => {
+  await GroupMember.init();
+  const token = await mintInvite();
+  const accept = () => as('u_new')('post', '/invites/accept', { token });
+  const statuses = (await Promise.all([accept(), accept()])).map(r => r.status).sort();
+  expect(statuses[0]).toBe(201);
+  expect([400, 409]).toContain(statuses[1]);
+  expect(await GroupMember.countDocuments({ clerkUserId: 'u_new' })).toBe(1);
+});
+
+test('losing the race on the unique index answers 409', async () => {
+  const token = await mintInvite();
+  const spy = jest.spyOn(GroupMember, 'create').mockRejectedValueOnce(Object.assign(new Error('dup'), { code: 11000 }));
+  const res = await as('u_new')('post', '/invites/accept', { token });
+  spy.mockRestore();
+  expect(res.status).toBe(409);
+});
+
+test('only officers can create or list invite links', async () => {
+  expect((await as('member')('post', '/invites', { name: 'X', role: 'treasurer' })).status).toBe(403);
+  expect((await as('member')('get', '/invites')).status).toBe(403);
+  expect(await InviteToken.countDocuments()).toBe(0);
+  expect((await as('treasurer')('post', '/invites', { name: 'X' })).status).toBe(201);
+});

@@ -139,6 +139,11 @@ exports.acceptInvite = async (req, res) => {
   if (existing && (existing.active || existing.deletedAt)) {
     return res.status(409).json({ error: 'Already a member of this group' });
   }
+  // Removal cancels invites by email. A link with no email can't be matched to the
+  // member, so it must not bring them back.
+  if (existing && !invite.email) {
+    return res.status(403).json({ error: 'You were removed from this group. Ask an admin to send you a new email invite.' });
+  }
 
   const group = await Group.findById(payload.groupId);
   if (!group) return res.status(404).json({ error: 'Group not found' });
@@ -159,24 +164,30 @@ exports.acceptInvite = async (req, res) => {
     ? await GroupMember.findOne({ groupId: payload.groupId, email: invite.email, isVerified: false, deletedAt: null })
     : null);
 
-  if (legacy) {
-    legacy.clerkUserId = clerkUserId;
-    legacy.isVerified = true;
-    legacy.role = payload.role;
-    legacy.active = true;
-    if (payload.name) legacy.name = payload.name;
-    await legacy.save();
-    member = legacy;
-  } else {
-    member = await GroupMember.create({
-      clerkUserId,
-      groupId: payload.groupId,
-      role: payload.role,
-      name: payload.name,
-      phone: invite.phone || null,
-      email: invite.email || null,
-      isVerified: true,
-    });
+  try {
+    if (legacy) {
+      legacy.clerkUserId = clerkUserId;
+      legacy.isVerified = true;
+      legacy.role = payload.role;
+      legacy.active = true;
+      if (payload.name) legacy.name = payload.name;
+      await legacy.save();
+      member = legacy;
+    } else {
+      member = await GroupMember.create({
+        clerkUserId,
+        groupId: payload.groupId,
+        role: payload.role,
+        name: payload.name,
+        phone: invite.phone || null,
+        email: invite.email || null,
+        isVerified: true,
+      });
+    }
+  } catch (err) {
+    // The unique {clerkUserId, groupId} index: another accept got there first.
+    if (err.code === 11000) return res.status(409).json({ error: 'Already a member of this group' });
+    throw err;
   }
 
   invite.usedAt = new Date();

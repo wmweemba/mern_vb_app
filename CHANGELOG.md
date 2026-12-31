@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [3.29.1] - 2026-12-31
+
+### Security
+- Creating and listing invite links (`POST` and `GET /api/invites`) now needs an officer role. The app's own screens do not use these endpoints.
+
+### Fixed
+- An unused invite link that was not tied to an email could bring a removed member back.
+- Accepting the same invite twice at the same moment returned a server error. The second attempt now gets "Already a member of this group".
+
 ## [3.29.0] - 2026-12-31
 
 Removing and editing members (from a Grocery Savings Group support chat). Walked through in a browser at desktop and mobile widths on dev.
