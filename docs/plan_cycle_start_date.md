@@ -1,6 +1,6 @@
 # Plan: choose the start date in "Begin New Cycle"
 
-Status: planned 2026-12-31. Not built. Branch `fix/cycle-start-date` holds the same-day fix and this plan; build on it. Self-contained: a new session can execute it from this file.
+Status: planned 2026-12-31, checked against the code the same day (see "Check findings"), build in progress. Branch `fix/cycle-start-date` holds the same-day fix and this plan; build on it. Self-contained: a new session can execute it from this file.
 
 ## Why
 
@@ -30,6 +30,29 @@ Decision: **warn and require confirmation**. Do not move entries into the new cy
 - "Later entries" = unarchived `Transaction` rows for the group, type not `cycle_reset`, with `createdAt` on or after the chosen Lusaka day. Entry dates are already passed into `Transaction.createdAt` for backdated records. Check this for payments, fines, fund expenses and member credit while building; where a record's own date can differ from its Transaction's, include that record's date too.
 - If later entries exist and `confirmLaterEntries !== true`, respond 409 and change nothing. Run the check inside the reset's existing session.
 - The member credit block (`assertNoCreditOutstanding`) is unchanged.
+
+## Check findings (2026-12-31, Opus, before build)
+
+The plan holds. These points settle what it left open:
+
+1. **Unpaid fines have no Transaction.** `paymentController.fine`, the partial-payment fine and the penalty review only create a `Fine`. A fine issued after the chosen date would be archived with no warning. Count unarchived, uncancelled, unpaid fines with `issuedAt` on or after the chosen Lusaka day, as type `unpaid_fine`. Paid fines are already counted through their payment Transaction.
+2. **An edited saving can differ from its Transaction.** `updateSaving` moves `Saving.date` but not `Transaction.createdAt`. Also count unarchived, uncancelled savings dated on or after the chosen day whose id is not the `referenceId` of a `saving` Transaction already counted (type `saving`, no double count).
+3. Loans, contributions, fund expenses, repayments and member credit: the Transaction date matches or is the only date. Nothing extra to count. Month-end interest accruals are calculated, not entered by a person, so they are not listed.
+4. **Day boundary.** The chosen day starts at `lusakaInstant(startDate)` (22:00 UTC the evening before), not at the stored `T00:00:00.000Z` start.
+5. The generic error branch in `beginNewCycle` puts the message in `details`. The new 400s and the later-entries 409 must put it in `error`.
+6. The modal always sends a date (today by default), so a reset on the day of the last meeting lists that day's entries and asks for the tick. This is intended.
+7. If the POST returns 409 with `laterEntries` (something was recorded after the preview), the modal shows the new list, clears the tick and returns to step 1.
+8. The modal never clears `isProcessing` after a success, so its Close button does nothing. Fix it with the reset on close.
+
+## Build units
+
+| Unit | Model | Risk | Owns | Status |
+|---|---|---|---|---|
+| U1 backend + API tests | sonnet | high (money, archive) | `utils/cycleHelpers.js`, `controllers/cycleController.js`, `routes/cycle.js`, `tests/cycleHelpers.test.js`, `tests/cycleStartDate.test.js` | done |
+| U2 modal + frontend tests | sonnet | low | `components/ui/BeginNewCycleModal.jsx`, `src/__tests__/BeginNewCycleModal.test.js` | pending |
+| U3 changelog | haiku | low | `CHANGELOG.md` | pending |
+
+After U2: browser walkthrough (e2e-tester, sonnet) and branch review (reviewer, opus).
 
 ## Backend
 
