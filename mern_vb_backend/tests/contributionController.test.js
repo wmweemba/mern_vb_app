@@ -268,6 +268,47 @@ describe('Social fund expense', () => {
     expect(bb.balance).toBe(0); // main balance untouched
   });
 
+  describe('expense date', () => {
+    const CycleModel = () => require('../models/Cycle');
+    const post = (date) => request(app)
+      .post('/api/social-fund/expenses')
+      .set('Authorization', 'Bearer valid-admin-token')
+      .send({ amount: 300, description: 'Funeral grant', category: 'bereavement', ...(date === undefined ? {} : { date }) });
+
+    beforeEach(async () => {
+      await seedGroupA();
+      await GroupFund().findOneAndUpdate({ groupId: GROUP_A, key: 'social_fund' }, { balance: 1000 });
+      await CycleModel().create({
+        groupId: GROUP_A, cycleNumber: 1, status: 'open', settingsSnapshot: {},
+        startDate: new Date('2026-06-01T00:00:00.000Z'), endDate: new Date('2026-12-01T00:00:00.000Z'),
+      });
+    });
+
+    test('the chosen date is saved on the expense and its Transaction', async () => {
+      const res = await post('2026-07-10');
+      expect(res.statusCode).toBe(201);
+      const expected = new Date('2026-07-10T00:00:00.000Z');
+      expect((await FundExpense().findById(res.body._id)).date).toEqual(expected);
+      expect((await Transaction().findOne({ referenceId: res.body._id })).createdAt).toEqual(expected);
+      expect((await socialFundDoc(GROUP_A)).balance).toBe(700);
+    });
+
+    test('no date means now', async () => {
+      const before = Date.now();
+      const res = await post();
+      expect(res.statusCode).toBe(201);
+      expect((await FundExpense().findById(res.body._id)).date.getTime()).toBeGreaterThanOrEqual(before);
+      expect((await Transaction().findOne({ referenceId: res.body._id })).createdAt.getTime()).toBeGreaterThanOrEqual(before);
+    });
+
+    test.each([['before the open cycle', '2026-05-31'], ['junk', 'next week']])('%s: 400 and nothing is saved', async (_n, date) => {
+      expect((await post(date)).statusCode).toBe(400);
+      expect(await FundExpense().countDocuments()).toBe(0);
+      expect(await Transaction().countDocuments()).toBe(0);
+      expect((await socialFundDoc(GROUP_A)).balance).toBe(1000);
+    });
+  });
+
   test('6. overspend guard — 400 when expense exceeds available social fund', async () => {
     await seedGroupA();
     await GroupFund().findOneAndUpdate({ groupId: GROUP_A, key: 'social_fund' }, { balance: 200 });

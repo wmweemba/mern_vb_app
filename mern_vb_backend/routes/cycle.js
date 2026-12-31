@@ -5,6 +5,9 @@ const { verifyToken } = require('../middleware/auth');
 const { resolveGroup } = require('../middleware/resolveGroup');
 const { checkTrial } = require('../middleware/checkTrial');
 
+// What a new cycle from a chosen date would look like - same roles as below
+router.get('/begin-new-cycle/preview', verifyToken, resolveGroup, checkTrial, cycleController.previewNewCycle);
+
 // Begin new cycle - admin, treasurer, loan_officer only
 router.post('/begin-new-cycle', verifyToken, resolveGroup, checkTrial, cycleController.beginNewCycle);
 

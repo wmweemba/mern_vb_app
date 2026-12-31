@@ -13,7 +13,7 @@ const GroupSettings = require('../models/GroupSettings');
 const Cycle = require('../models/Cycle');
 const MemberCredit = require('../models/MemberCredit');
 const { RETAINED, listRetainedWithLoans } = require('../utils/memberCredit');
-const { openCycle } = require('../utils/cycleHelpers');
+const { openCycle, getOpenCycle, computeCycleEndDate, parseCycleStartDate, assertNewCycleNotOver } = require('../utils/cycleHelpers');
 const { sendServerError } = require('../utils/sendServerError');
 
 // Begin new cycle - Reset all balances and generate backup reports
@@ -22,6 +22,8 @@ exports.beginNewCycle = async (req, res) => {
   if (!allowedRoles.includes(req.user.role)) {
     return res.status(403).json({ error: 'Forbidden: insufficient permissions' });
   }
+
+  const { startDate, confirmLaterEntries } = req.body || {};
 
   const session = await mongoose.startSession();
   try {
@@ -33,8 +35,17 @@ exports.beginNewCycle = async (req, res) => {
       // Unused member credit must be paid out before the cycle can close.
       await assertNoCreditOutstanding(req.groupId, session);
 
-      const cycleEndDate = new Date();
+      const closedAt = new Date();
       const openCycleDoc = await Cycle.findOne({ groupId: req.groupId, status: 'open' }).session(session);
+      const settings = await GroupSettings.findOne({ groupId: req.groupId }).session(session);
+      // The old cycle ends where the new one starts: now, or the chosen day.
+      let cycleEndDate = closedAt;
+      if (startDate !== undefined && startDate !== null) {
+        const chosen = parseCycleStartDate(startDate, openCycleDoc?.startDate, closedAt);
+        cycleEndDate = chosen.startDate;
+        assertNewCycleNotOver(cycleEndDate, settings.cycleLengthMonths, closedAt);
+        if (confirmLaterEntries !== true) await assertNoLaterEntries(req.groupId, chosen.dayStart, session);
+      }
       // Groups that predate Phase 5 have no Cycle document yet — fall back to the
       // transaction-note count they've always used, so their first reset under
       // this code still numbers correctly instead of restarting at 2.
@@ -47,12 +58,11 @@ exports.beginNewCycle = async (req, res) => {
 
       if (openCycleDoc) {
         openCycleDoc.status = 'closed';
-        openCycleDoc.closedAt = cycleEndDate;
+        openCycleDoc.closedAt = closedAt;
         openCycleDoc.endDate = cycleEndDate;
         await openCycleDoc.save({ session });
       }
 
-      const settings = await GroupSettings.findOne({ groupId: req.groupId }).session(session);
       await openCycle({
         groupId: req.groupId,
         cycleNumber,
@@ -81,6 +91,9 @@ exports.beginNewCycle = async (req, res) => {
     res.json(responsePayload);
 
   } catch (error) {
+    if (error.body) {
+      return res.status(error.status).json(error.body);
+    }
     if (error.creditHolders) {
       return res.status(409).json({ error: error.message, details: error.message, members: error.creditHolders });
     }
@@ -90,6 +103,85 @@ exports.beginNewCycle = async (req, res) => {
     sendServerError(res, error, 'Failed to begin new cycle');
   } finally {
     session.endSession();
+  }
+};
+
+// What the reset would archive into the old cycle despite being dated on or after the
+// new cycle's first day. Shared by the preview and the reset itself.
+async function findLaterEntries(groupId, dayStart, session = null) {
+  const scope = { groupId, archived: { $ne: true } };
+  const totals = new Map();
+  const add = (type, amount) => {
+    const entry = totals.get(type) || { type, count: 0, total: 0 };
+    entry.count += 1;
+    entry.total += amount;
+    totals.set(type, entry);
+  };
+
+  const transactions = await Transaction.find({ ...scope, type: { $ne: 'cycle_reset' }, createdAt: { $gte: dayStart } })
+    .select('type amount referenceId').session(session);
+  const countedForSaving = new Map();
+  for (const t of transactions) {
+    add(t.type, t.amount);
+    if (t.type === 'saving' && t.referenceId) {
+      const id = String(t.referenceId);
+      countedForSaving.set(id, (countedForSaving.get(id) || 0) + t.amount);
+    }
+  }
+
+  // Editing a saving moves its date but not its Transaction's, so the original amount
+  // can sit before the chosen day with only an adjustment after it. Add what is missing.
+  const savings = await Saving.find({ ...scope, cancelled: { $ne: true }, date: { $gte: dayStart } })
+    .select('amount').session(session);
+  for (const s of savings) {
+    const counted = countedForSaving.get(String(s._id));
+    if (counted === undefined) add('saving', s.amount);
+    else totals.get('saving').total += s.amount - counted;
+  }
+
+  // An unpaid fine has no Transaction.
+  const fines = await Fine.find({ ...scope, paid: { $ne: true }, cancelled: { $ne: true }, issuedAt: { $gte: dayStart } })
+    .select('amount').session(session);
+  for (const f of fines) add('unpaid_fine', f.amount);
+
+  return [...totals.values()]
+    .map(e => ({ ...e, total: +e.total.toFixed(2) }))
+    .sort((a, b) => a.type.localeCompare(b.type));
+}
+
+async function assertNoLaterEntries(groupId, dayStart, session) {
+  const laterEntries = await findLaterEntries(groupId, dayStart, session);
+  if (!laterEntries.length) return;
+  const message = 'Some entries are dated on or after the new start date and would stay in the old cycle. Confirm to continue.';
+  throw Object.assign(new Error(message), { status: 409, body: { error: message, laterEntries } });
+}
+
+// Read-only: the dates a new cycle would get and what would stay behind in the old one.
+exports.previewNewCycle = async (req, res) => {
+  const allowedRoles = ['admin', 'treasurer', 'loan_officer'];
+  if (!allowedRoles.includes(req.user.role)) {
+    return res.status(403).json({ error: 'Forbidden: insufficient permissions' });
+  }
+  const groupId = req.groupScope?.groupId;
+  if (!groupId) {
+    return res.status(403).json({ error: 'Forbidden: no group scope' });
+  }
+
+  try {
+    const openCycleDoc = await getOpenCycle(groupId);
+    const { startDate, dayStart } = parseCycleStartDate(req.query.startDate, openCycleDoc?.startDate);
+    const settings = await GroupSettings.findOne({ groupId });
+    assertNewCycleNotOver(startDate, settings.cycleLengthMonths);
+    res.json({
+      startDate,
+      endDate: computeCycleEndDate(startDate, settings.cycleLengthMonths),
+      laterEntries: await findLaterEntries(groupId, dayStart),
+    });
+  } catch (error) {
+    if (error.body) {
+      return res.status(error.status).json(error.body);
+    }
+    sendServerError(res, error, 'Failed to preview new cycle');
   }
 };
 

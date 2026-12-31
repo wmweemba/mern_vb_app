@@ -1,4 +1,5 @@
 const Cycle = require('../models/Cycle');
+const { lusakaYmd, lusakaInstant } = require('./penaltyReview');
 
 // Freezes the parameters/policies a cycle opened with. Deliberately takes the
 // whole settings doc (minus Mongo/document bookkeeping fields) rather than a
@@ -41,6 +42,36 @@ async function getOpenCycle(groupId, session = null) {
   return query;
 }
 
+// Validates a treasurer-chosen 'YYYY-MM-DD' start day for a new cycle. Returns the
+// instant to store (UTC midnight of that day) and the instant the day begins in Lusaka.
+function parseCycleStartDate(value, openCycleStart = null, now = new Date()) {
+  const fail = (message) => {
+    throw Object.assign(new Error(message), { status: 400, body: { error: message } });
+  };
+  if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value)) {
+    fail('Start date must be a date in the form YYYY-MM-DD');
+  }
+  const startDate = new Date(`${value}T00:00:00.000Z`);
+  // Date rolls 2026-02-30 over into March rather than rejecting it.
+  if (Number.isNaN(startDate.getTime()) || startDate.toISOString().slice(0, 10) !== value) {
+    fail(`${value} is not a real calendar date`);
+  }
+  if (value > lusakaYmd(now)) fail('Start date cannot be in the future');
+  if (openCycleStart) {
+    const openDay = lusakaYmd(openCycleStart);
+    if (value <= openDay) fail(`Start date must be after the current cycle started (${openDay})`);
+  }
+  return { startDate, dayStart: lusakaInstant(value) };
+}
+
+// A start so old that the new cycle has already ended would refuse every entry dated today.
+function assertNewCycleNotOver(startDate, cycleLengthMonths, now = new Date()) {
+  const endDay = lusakaYmd(computeCycleEndDate(startDate, cycleLengthMonths));
+  if (endDay >= lusakaYmd(now)) return;
+  const message = `A cycle starting on that date would already have ended (${endDay}). Choose a later start date`;
+  throw Object.assign(new Error(message), { status: 400, body: { error: message } });
+}
+
 // Restricts a caller-supplied entry date to the currently open cycle's bounds.
 // Returns the resolved Date on success; throws a { status, message } error the
 // controller can forward as-is otherwise. Groups without a Cycle document yet
@@ -58,13 +89,18 @@ async function resolveEntryDate(groupId, requestedDate, session = null) {
   const cycle = await getOpenCycle(groupId, session);
   if (!cycle) return date;
 
-  if (date < cycle.startDate || date > cycle.endDate) {
+  // Compare calendar days in Lusaka, not instants: a cycle opened mid-morning
+  // starts that whole day, while a picked date arrives as midnight.
+  const day = lusakaYmd(date);
+  const startDay = lusakaYmd(cycle.startDate);
+  const endDay = lusakaYmd(cycle.endDate);
+  if (day < startDay || day > endDay) {
     throw Object.assign(
-      new Error(`Date must fall within the current cycle (${cycle.startDate.toISOString().split('T')[0]} – ${cycle.endDate.toISOString().split('T')[0]})`),
+      new Error(`Date must fall within the current cycle (${startDay} – ${endDay})`),
       { status: 400 }
     );
   }
   return date;
 }
 
-module.exports = { buildSettingsSnapshot, computeCycleEndDate, openCycle, getOpenCycle, resolveEntryDate };
+module.exports = { buildSettingsSnapshot, computeCycleEndDate, openCycle, getOpenCycle, resolveEntryDate, parseCycleStartDate, assertNewCycleNotOver };
