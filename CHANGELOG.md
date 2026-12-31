@@ -7,12 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-Plan: `docs/plan_cycle_start_date.md`. From a support ticket (Grocery Savings Group, 2026-12-31).
+## [3.28.0] - 2026-12-31
+
+A start date for new cycles (plan: `docs/plan_cycle_start_date.md`, from a Grocery Savings Group support ticket), a fix for signed-in data kept on shared phones, and the Mongoose 9 upgrade (`docs/plan_security_cleanup.md`, "Mongoose 9 release checks"). After the deploy, `checkDbUser.js` and `auditBankBalance.js --all` passed on production (MongoDB 7.0.41, Node 22.11.0).
 
 ### Security
 - **Signed-in data is no longer kept in the service worker cache.** Workbox stored every API GET in `api-cache` for 24 hours, keyed by URL and not by user, and nothing cleared it on sign-out. On a shared phone, when the API was down or took over 10 seconds, the next user to sign in was shown the previous user's group, members and role. API responses now always come from the network; with no connection, pages show their normal loading or error state instead of old data. Install and the offline app shell are unchanged.
 - The updated service worker deletes the old `api-cache` (and its expiry records) from each device the first time the app is opened online after this release (`public/sw-cleanup.js`).
-- Backend: mongoose 8.24.11 to 9.13.7, which brings the mongodb driver from 6.20.0 to 7.9.1. Clears all four production advisories: GHSA-qmhq-mh7j-xr7c (critical, `mongodb+srv://` only), GHSA-77w5-j825-v4qm (high, only with `timeoutMS`), GHSA-c5cf-gf4q-92vj (moderate, OIDC) and GHSA-5cx5-32j5-vrmm (moderate, `__proto__` keys in query options). `pnpm audit --prod` goes from 4 to 0. Needs MongoDB 4.4+ and Node 20.19+ in production: confirm both before merging (`docs/plan_security_cleanup.md`, "Mongoose 9 release checks").
+- Backend: mongoose 8.24.11 to 9.13.7, which brings the mongodb driver from 6.20.0 to 7.9.1. Clears all four production advisories: GHSA-qmhq-mh7j-xr7c (critical, `mongodb+srv://` only), GHSA-77w5-j825-v4qm (high, only with `timeoutMS`), GHSA-c5cf-gf4q-92vj (moderate, OIDC) and GHSA-5cx5-32j5-vrmm (moderate, `__proto__` keys in query options). `pnpm audit --prod` goes from 4 to 0. Needs MongoDB 4.4+ and Node 20.19+ in production: both confirmed before the deploy.
 
 ### Added
 - **Start date in "Begin New Cycle".** The dialog asks for the new cycle's start date (today by default, never in the future, after the current cycle's start day, and not so old that the new cycle would already have ended) and shows the resulting cycle dates. A reset still archives every open entry into the old cycle, so entries dated on or after the chosen day, including unpaid fines, are listed and the officer must confirm they stay there. `POST /api/cycle/begin-new-cycle` accepts `startDate` and `confirmLaterEntries`; without a start date it behaves as before. New read-only `GET /api/cycle/begin-new-cycle/preview`.
