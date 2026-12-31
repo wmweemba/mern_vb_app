@@ -6,12 +6,16 @@ import { friendlyTrialExpiredBody } from '../lib/trialErrors';
 
 const AppContext = createContext();
 
+// auth/me gates every signed-in page, so a stalled network must end in an error, not a wait.
+const AUTH_TIMEOUT_MS = 30000;
+
 export const AuthProvider = ({ children }) => {
   const { getToken, isSignedIn, isLoaded } = useClerkAuth();
   const { user: clerkUser } = useUser();
   const [groupMember, setGroupMember] = useState(null);
   const [needsOnboarding, setNeedsOnboarding] = useState(false);
   const [authLoading, setAuthLoading] = useState(false);
+  const [authError, setAuthError] = useState(false);
   const [trialActive, setTrialActive] = useState(true);
   const [isSuperAdmin, setIsSuperAdmin] = useState(false);
   const [adminMode, setAdminMode] = useState(() => sessionStorage.getItem('adminMode') === 'true');
@@ -53,8 +57,35 @@ export const AuthProvider = ({ children }) => {
     return () => axios.interceptors.response.eject(id);
   }, []);
 
+  // Passes the token explicitly to avoid a race with the interceptor on first load.
+  const loadMembership = async () => {
+    setAuthLoading(true);
+    setAuthError(false);
+    try {
+      const token = await getToken();
+      if (!token) { setAuthError(true); return; }
+      const res = await axios.get(`${API_BASE_URL}/auth/me`, {
+        headers: { Authorization: `Bearer ${token}` },
+        timeout: AUTH_TIMEOUT_MS,
+      });
+      if (res.data.isSuperAdmin) {
+        setIsSuperAdmin(true);
+        setGroupMember(res.data);
+        setTrialActive(false); // super admins never see the trial banner
+      } else {
+        setGroupMember(res.data);
+        setTrialActive(res.data.trialActive);
+      }
+      setNeedsOnboarding(false);
+    } catch (err) {
+      if (err?.response?.data?.code === 'NO_GROUP') setNeedsOnboarding(true);
+      else setAuthError(true);
+    } finally {
+      setAuthLoading(false);
+    }
+  };
+
   // Fetch group membership once the interceptor is installed.
-  // Passes token explicitly to avoid race condition on first load.
   useEffect(() => {
     if (!isLoaded) return;
 
@@ -62,37 +93,14 @@ export const AuthProvider = ({ children }) => {
       setGroupMember(null);
       setNeedsOnboarding(false);
       setAuthLoading(false);
+      setAuthError(false);
       setIsSuperAdmin(false);
       setAdminMode(false);
       sessionStorage.removeItem('adminMode');
       return;
     }
 
-    setAuthLoading(true);
-    getToken().then(token => {
-      if (!token) { setAuthLoading(false); return; }
-      axios.get(`${API_BASE_URL}/auth/me`, {
-        headers: { Authorization: `Bearer ${token}` }
-      })
-        .then(res => {
-          if (res.data.isSuperAdmin) {
-            setIsSuperAdmin(true);
-            setGroupMember(res.data);
-            setTrialActive(false); // super admins never see the trial banner
-            setNeedsOnboarding(false);
-          } else {
-            setGroupMember(res.data);
-            setTrialActive(res.data.trialActive);
-            setNeedsOnboarding(false);
-          }
-        })
-        .catch(err => {
-          if (err?.response?.data?.code === 'NO_GROUP') {
-            setNeedsOnboarding(true);
-          }
-        })
-        .finally(() => setAuthLoading(false));
-    });
+    loadMembership();
   }, [isSignedIn, isLoaded]);
 
   const applyAdminMode = next => {
@@ -127,6 +135,8 @@ export const AuthProvider = ({ children }) => {
     user: groupMember,       // { _id, name, role, groupId } — backward compat
     needsOnboarding,
     authLoading,
+    authError,
+    retryAuth: loadMembership,
     refreshMembership,
     trialActive,
     isSuperAdmin,
