@@ -4,9 +4,9 @@
   "description": "",
   "main": "index.js",
   "scripts": {
-    "test": "jest",
-    "test:watch": "jest --watch",
-    "test:coverage": "jest --coverage",
+    "test": "node --experimental-vm-modules node_modules/jest/bin/jest.js",
+    "test:watch": "node --experimental-vm-modules node_modules/jest/bin/jest.js --watch",
+    "test:coverage": "node --experimental-vm-modules node_modules/jest/bin/jest.js --coverage",
     "dev": "nodemon server.js",
     "start": "node server.js"
   },
@@ -23,7 +23,7 @@
     "helmet": "^8.3.0",
     "json2csv": "6.0.0-alpha.2",
     "jsonwebtoken": "^9.0.3",
-    "mongoose": "^8.24.11",
+    "mongoose": "^9.13.7",
     "resend": "^6.41.0",
     "svix": "^1.99.1"
   },

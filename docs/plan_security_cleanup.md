@@ -180,3 +180,24 @@ All in the backend, in one branch, except the Dockerfile and pnpm settings, whic
 6. **Pin JWT algorithms.** In `inviteController.js`, call `jwt.verify(token, INVITE_SECRET, { algorithms: ['HS256'] })` and sign with an explicit `algorithm: 'HS256'`. Add a test showing a token signed with another algorithm is rejected.
 
 The gates for both briefs: Opus reviews the diff, both suites pass, William says yes before merging into local main, and William says yes before every push.
+
+---
+
+## Mongoose 9 release checks (added 2026-12-31)
+
+Mongoose 9.13.7 / mongodb driver 7.9.1 clears the last backend production advisories. The driver's own constants (`MIN_SUPPORTED_SERVER_VERSION`, `MAX_SUPPORTED_SERVER_VERSION`) allow MongoDB **4.4 to 9.0**, and it needs **Node 20.19.0 or later**. Neither production version is recorded in this repo, so confirm both before merging to `main`. Dev Atlas is MongoDB 8.0 and passed.
+
+**1. MongoDB server version** (no login needed; expect 4.4 or higher):
+```bash
+ssh -i ~/.ssh/hetzner_coolify root@78.47.128.95 'docker exec bw0k4sgwsw8kkkg4skkc8ksw mongod --version'
+```
+
+**2. Node version in the API container** (expect v20.19.0 or higher):
+```bash
+ssh -i ~/.ssh/hetzner_coolify root@78.47.128.95 'docker exec $(docker ps --format "{{.Names}}" | grep "^jgk8cwgs4s0w844cw8ksw") node -v'
+```
+If it is lower, set the Node version in Coolify first (for Nixpacks, the `NIXPACKS_NODE_VERSION` variable on the API service), redeploy the current `main`, and check again. Do not merge until it passes.
+
+**3. After the deploy:** `curl -s https://api.chama360.nxhub.online/api/health` must show `transactionsAvailable: true`. Then run `scripts/checkDbUser.js` (P0, step 0) for a real commit and rollback, and `scripts/auditBankBalance.js --all`.
+
+**Rollback:** revert the Mongoose 9 commit and redeploy. It changes no stored data or schema, so 8.24.15 reads the same database.

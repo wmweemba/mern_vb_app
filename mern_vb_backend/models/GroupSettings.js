@@ -157,9 +157,8 @@ const groupSettingsSchema = new mongoose.Schema({
 
 groupSettingsSchema.index({ groupId: 1 }, { unique: true });
 
-groupSettingsSchema.pre('save', function (next) {
+groupSettingsSchema.pre('save', function () {
   this.updatedAt = new Date();
-  next();
 });
 
 module.exports = mongoose.model('GroupSettings', groupSettingsSchema);
