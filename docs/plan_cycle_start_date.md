@@ -49,8 +49,8 @@ The plan holds. These points settle what it left open:
 | Unit | Model | Risk | Owns | Status |
 |---|---|---|---|---|
 | U1 backend + API tests | sonnet | high (money, archive) | `utils/cycleHelpers.js`, `controllers/cycleController.js`, `routes/cycle.js`, `tests/cycleHelpers.test.js`, `tests/cycleStartDate.test.js` | done |
-| U2 modal + frontend tests | sonnet | low | `components/ui/BeginNewCycleModal.jsx`, `src/__tests__/BeginNewCycleModal.test.js` | pending |
-| U3 changelog | haiku | low | `CHANGELOG.md` | pending |
+| U2 modal + frontend tests | sonnet | low | `components/ui/BeginNewCycleModal.jsx`, `src/__tests__/BeginNewCycleModal.test.js` | done |
+| U3 changelog | orchestrator (one edit) | low | `CHANGELOG.md` | done |
 
 After U2: browser walkthrough (e2e-tester, sonnet) and branch review (reviewer, opus).
 

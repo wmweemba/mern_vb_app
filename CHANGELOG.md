@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+Plan: `docs/plan_cycle_start_date.md`. From a support ticket (Grocery Savings Group, 2026-12-31).
+
+### Added
+- **Start date in "Begin New Cycle".** The dialog asks for the new cycle's start date (today by default, never in the future, and after the current cycle's start day) and shows the resulting cycle dates. A reset still archives every open entry into the old cycle, so entries dated on or after the chosen day, including unpaid fines, are listed and the officer must confirm they stay there. `POST /api/cycle/begin-new-cycle` accepts `startDate` and `confirmLaterEntries`; without a start date it behaves as before. New read-only `GET /api/cycle/begin-new-cycle/preview`.
+
+### Fixed
+- Entries dated on the day a cycle opened were rejected, because the check compared times instead of Lusaka calendar days.
+- The Close button after a successful cycle reset did nothing.
+
 ## [3.27.1] - 2026-12-08
 
 ### Changed
