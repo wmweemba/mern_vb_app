@@ -171,8 +171,17 @@ describe('begin new cycle with a start date', () => {
   test('a group with no Cycle document only gets the format and future checks', async () => {
     await seed({ openCycle: false });
     await begin({ startDate: daysAgo(-2) }).expect(400);
-    await begin({ startDate: daysAgo(400) }).expect(200);
-    expect((await M.Cycle().findOne()).startDate).toEqual(midnightUtc(daysAgo(400)));
+    await begin({ startDate: daysAgo(150) }).expect(200);
+    expect((await M.Cycle().findOne()).startDate).toEqual(midnightUtc(daysAgo(150)));
+  });
+
+  test('a start so old that the new cycle has already ended: 400 and nothing changes', async () => {
+    await seed({ openCycle: false }); await tx(100, noon(daysAgo(40)));
+    const before = await snapshot();
+    expect((await preview(daysAgo(400)).expect(400)).body.error).toMatch(/already have ended/);
+    const res = await begin({ startDate: daysAgo(400), confirmLaterEntries: true }).expect(400);
+    expect(res.body.error).toMatch(/already have ended/);
+    expect(await snapshot()).toEqual(before);
   });
 
   test.each([['absent', {}], ['the string "true"', { confirmLaterEntries: 'true' }]])(
@@ -264,6 +273,13 @@ describe('preview', () => {
     const { body } = await save(100, daysAgo(40)).expect(201);
     await t.put(`/api/savings/${body._id}`, { date: daysAgo(5) }).expect(200);
     expect((await preview(CHOSEN)).body.laterEntries).toEqual([{ type: 'saving', count: 1, total: 100 }]);
+  });
+
+  test('a saving whose date and amount were both edited is listed at its full amount', async () => {
+    await seed();
+    const { body } = await save(500, daysAgo(40)).expect(201);
+    await t.put(`/api/savings/${body._id}`, { date: daysAgo(5), amount: 550 }).expect(200);
+    expect((await preview(CHOSEN)).body.laterEntries).toEqual([{ type: 'saving', count: 1, total: 550 }]);
   });
 
   test('the chosen day begins at Lusaka midnight, inclusive', async () => {

@@ -64,6 +64,14 @@ function parseCycleStartDate(value, openCycleStart = null, now = new Date()) {
   return { startDate, dayStart: lusakaInstant(value) };
 }
 
+// A start so old that the new cycle has already ended would refuse every entry dated today.
+function assertNewCycleNotOver(startDate, cycleLengthMonths, now = new Date()) {
+  const endDay = lusakaYmd(computeCycleEndDate(startDate, cycleLengthMonths));
+  if (endDay >= lusakaYmd(now)) return;
+  const message = `A cycle starting on that date would already have ended (${endDay}). Choose a later start date`;
+  throw Object.assign(new Error(message), { status: 400, body: { error: message } });
+}
+
 // Restricts a caller-supplied entry date to the currently open cycle's bounds.
 // Returns the resolved Date on success; throws a { status, message } error the
 // controller can forward as-is otherwise. Groups without a Cycle document yet
@@ -95,4 +103,4 @@ async function resolveEntryDate(groupId, requestedDate, session = null) {
   return date;
 }
 
-module.exports = { buildSettingsSnapshot, computeCycleEndDate, openCycle, getOpenCycle, resolveEntryDate, parseCycleStartDate };
+module.exports = { buildSettingsSnapshot, computeCycleEndDate, openCycle, getOpenCycle, resolveEntryDate, parseCycleStartDate, assertNewCycleNotOver };

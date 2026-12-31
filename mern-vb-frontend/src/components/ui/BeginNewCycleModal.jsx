@@ -210,7 +210,7 @@ const NewCycleDialog = ({ isOpen, onClose, onSuccess }) => {
 
               {laterEntries.length > 0 && (
                 <div className="bg-status-pending-bg text-status-pending-text rounded-lg p-3 text-sm">
-                  <p>These entries are dated on or after the start date and will be archived in the old cycle.</p>
+                  <p role="status">These entries are dated on or after the start date and will be archived in the old cycle.</p>
                   <ul className="mt-2 space-y-1">
                     {laterEntries.map(({ type, count, total }) => (
                       <li key={type}>
@@ -223,7 +223,7 @@ const NewCycleDialog = ({ isOpen, onClose, onSuccess }) => {
                       type="checkbox"
                       checked={confirmed}
                       onChange={(e) => setConfirmed(e.target.checked)}
-                      className="h-4 w-4 mt-0.5 rounded border-border-default accent-brand-primary focus:ring-brand-primary"
+                      className="h-4 w-4 shrink-0 mt-0.5 rounded border-border-default accent-brand-primary focus:ring-brand-primary"
                     />
                     <span>These stay in the old cycle. I will not enter them again.</span>
                   </label>

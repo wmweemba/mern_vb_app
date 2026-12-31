@@ -1,6 +1,6 @@
 # Plan: choose the start date in "Begin New Cycle"
 
-Status: planned 2026-12-31, checked against the code the same day (see "Check findings"), build in progress. Branch `fix/cycle-start-date` holds the same-day fix and this plan; build on it. Self-contained: a new session can execute it from this file.
+Status: planned 2026-12-31, checked against the code the same day (see "Check findings"), built 2026-12-31 on this branch. Not pushed. Branch `fix/cycle-start-date` holds the same-day fix and this plan; build on it. Self-contained: a new session can execute it from this file.
 
 ## Why
 
@@ -43,6 +43,8 @@ The plan holds. These points settle what it left open:
 6. The modal always sends a date (today by default), so a reset on the day of the last meeting lists that day's entries and asks for the tick. This is intended.
 7. If the POST returns 409 with `laterEntries` (something was recorded after the preview), the modal shows the new list, clears the tick and returns to step 1.
 8. The modal never clears `isProcessing` after a success, so its Close button does nothing. Fix it with the reset on close.
+
+9. Added after review: a start date is refused (400) when the new cycle would already have ended, and a saving whose date and amount were both edited is listed at its full amount.
 
 ## Build units
 

@@ -13,7 +13,7 @@ const GroupSettings = require('../models/GroupSettings');
 const Cycle = require('../models/Cycle');
 const MemberCredit = require('../models/MemberCredit');
 const { RETAINED, listRetainedWithLoans } = require('../utils/memberCredit');
-const { openCycle, getOpenCycle, computeCycleEndDate, parseCycleStartDate } = require('../utils/cycleHelpers');
+const { openCycle, getOpenCycle, computeCycleEndDate, parseCycleStartDate, assertNewCycleNotOver } = require('../utils/cycleHelpers');
 const { sendServerError } = require('../utils/sendServerError');
 
 // Begin new cycle - Reset all balances and generate backup reports
@@ -37,11 +37,13 @@ exports.beginNewCycle = async (req, res) => {
 
       const closedAt = new Date();
       const openCycleDoc = await Cycle.findOne({ groupId: req.groupId, status: 'open' }).session(session);
+      const settings = await GroupSettings.findOne({ groupId: req.groupId }).session(session);
       // The old cycle ends where the new one starts: now, or the chosen day.
       let cycleEndDate = closedAt;
       if (startDate !== undefined && startDate !== null) {
         const chosen = parseCycleStartDate(startDate, openCycleDoc?.startDate, closedAt);
         cycleEndDate = chosen.startDate;
+        assertNewCycleNotOver(cycleEndDate, settings.cycleLengthMonths, closedAt);
         if (confirmLaterEntries !== true) await assertNoLaterEntries(req.groupId, chosen.dayStart, session);
       }
       // Groups that predate Phase 5 have no Cycle document yet — fall back to the
@@ -61,7 +63,6 @@ exports.beginNewCycle = async (req, res) => {
         await openCycleDoc.save({ session });
       }
 
-      const settings = await GroupSettings.findOne({ groupId: req.groupId }).session(session);
       await openCycle({
         groupId: req.groupId,
         cycleNumber,
@@ -119,17 +120,23 @@ async function findLaterEntries(groupId, dayStart, session = null) {
 
   const transactions = await Transaction.find({ ...scope, type: { $ne: 'cycle_reset' }, createdAt: { $gte: dayStart } })
     .select('type amount referenceId').session(session);
-  const countedSavings = new Set();
+  const countedForSaving = new Map();
   for (const t of transactions) {
     add(t.type, t.amount);
-    if (t.type === 'saving' && t.referenceId) countedSavings.add(String(t.referenceId));
+    if (t.type === 'saving' && t.referenceId) {
+      const id = String(t.referenceId);
+      countedForSaving.set(id, (countedForSaving.get(id) || 0) + t.amount);
+    }
   }
 
-  // Editing a saving moves its date but not its Transaction's.
+  // Editing a saving moves its date but not its Transaction's, so the original amount
+  // can sit before the chosen day with only an adjustment after it. Add what is missing.
   const savings = await Saving.find({ ...scope, cancelled: { $ne: true }, date: { $gte: dayStart } })
     .select('amount').session(session);
   for (const s of savings) {
-    if (!countedSavings.has(String(s._id))) add('saving', s.amount);
+    const counted = countedForSaving.get(String(s._id));
+    if (counted === undefined) add('saving', s.amount);
+    else totals.get('saving').total += s.amount - counted;
   }
 
   // An unpaid fine has no Transaction.
@@ -164,6 +171,7 @@ exports.previewNewCycle = async (req, res) => {
     const openCycleDoc = await getOpenCycle(groupId);
     const { startDate, dayStart } = parseCycleStartDate(req.query.startDate, openCycleDoc?.startDate);
     const settings = await GroupSettings.findOne({ groupId });
+    assertNewCycleNotOver(startDate, settings.cycleLengthMonths);
     res.json({
       startDate,
       endDate: computeCycleEndDate(startDate, settings.cycleLengthMonths),
