@@ -16,7 +16,7 @@ exports.requestUpgrade = async (req, res) => {
 
     const { userId: clerkUserId } = getAuth(req);
 
-    const member = await GroupMember.findOne({ clerkUserId });
+    const member = await GroupMember.findOne({ clerkUserId, active: true });
     if (!member) {
       return res.status(404).json({ error: 'No group membership found' });
     }

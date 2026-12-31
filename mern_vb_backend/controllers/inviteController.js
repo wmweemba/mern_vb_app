@@ -135,7 +135,10 @@ exports.acceptInvite = async (req, res) => {
     clerkUserId,
     groupId: payload.groupId,
   });
-  if (existing) return res.status(409).json({ error: 'Already a member of this group' });
+  // A removed member can be invited back. Platform-admin removals (deletedAt) stay removed.
+  if (existing && (existing.active || existing.deletedAt)) {
+    return res.status(409).json({ error: 'Already a member of this group' });
+  }
 
   const group = await Group.findById(payload.groupId);
   if (!group) return res.status(404).json({ error: 'Group not found' });
@@ -152,14 +155,15 @@ exports.acceptInvite = async (req, res) => {
   // link the Clerk account to that existing record instead of creating a
   // duplicate — same pattern as the Clerk-webhook path in webhookRoutes.js.
   let member;
-  const legacy = invite.email
-    ? await GroupMember.findOne({ groupId: payload.groupId, email: invite.email, isVerified: false })
-    : null;
+  const legacy = existing || (invite.email
+    ? await GroupMember.findOne({ groupId: payload.groupId, email: invite.email, isVerified: false, deletedAt: null })
+    : null);
 
   if (legacy) {
     legacy.clerkUserId = clerkUserId;
     legacy.isVerified = true;
     legacy.role = payload.role;
+    legacy.active = true;
     if (payload.name) legacy.name = payload.name;
     await legacy.save();
     member = legacy;
@@ -221,7 +225,7 @@ exports.inviteByEmail = async (req, res) => {
       email: normalizedEmail,
       groupId: req.groupId,
     });
-    if (existingMember && existingMember.isVerified) {
+    if (existingMember && existingMember.isVerified && (existingMember.active || existingMember.deletedAt)) {
       return res.status(409).json({ error: 'This member already has an active account.' });
     }
     // If existingMember exists but isVerified is false, this is a re-invite of a

@@ -33,7 +33,7 @@ exports.createGroup = async (req, res) => {
   const slug = groupName.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/(^-|-$)/g, '');
 
   // Check if user already has a group
-  const existingMember = await GroupMember.findOne({ clerkUserId });
+  const existingMember = await GroupMember.findOne({ clerkUserId, active: true });
   if (existingMember) {
     return res.status(409).json({ error: 'You are already in a group' });
   }

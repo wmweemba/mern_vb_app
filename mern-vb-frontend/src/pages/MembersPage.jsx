@@ -2,8 +2,9 @@ import { useState, useEffect } from 'react';
 import { Link } from 'react-router-dom';
 import { toast } from 'sonner';
 import axios from 'axios';
-import { UserPlus, Pencil, RotateCw, Send, X } from 'lucide-react';
+import { UserPlus, Pencil, RotateCw, Send, Trash2, X } from 'lucide-react';
 import SlideoverDrawer from '../components/ui/SlideoverDrawer';
+import RemoveMemberModal from '../components/ui/RemoveMemberModal';
 import MemberCreditDrawer from '../components/credit/MemberCreditDrawer';
 import { formatK } from '../lib/memberCredit';
 import Select from '../components/ui/Select';
@@ -44,7 +45,7 @@ function RoleBadge({ role }) {
   );
 }
 
-function MemberRow({ member, canSeeStatus, canEdit, onEdit, onSendInvite, credit, onViewCredit }) {
+function MemberRow({ member, canSeeStatus, canEdit, canRemove, onEdit, onRemove, onSendInvite, credit, onViewCredit }) {
   const [sending, setSending] = useState(false);
   const color = avatarColor(member.name);
   const initials = member.name
@@ -80,7 +81,7 @@ function MemberRow({ member, canSeeStatus, canEdit, onEdit, onSendInvite, credit
       >
         {initials}
       </div>
-      <div className="flex-1 min-w-0">
+      <div className="flex-1 min-w-[8rem]">
         <div className="flex items-center gap-2">
           <p className="text-sm font-semibold text-text-primary truncate">{member.name}</p>
           {isPending && (
@@ -93,25 +94,39 @@ function MemberRow({ member, canSeeStatus, canEdit, onEdit, onSendInvite, credit
           <p className="text-xs text-text-secondary truncate">{member.email}</p>
         )}
       </div>
-      {isPending && canEdit && (
-        <button
-          onClick={() => onEdit(member)}
-          className="p-1.5 rounded-md text-text-muted hover:text-text-primary hover:bg-surface-page transition-colors flex-shrink-0"
-          title="Edit member details"
-        >
-          <Pencil size={13} />
-        </button>
-      )}
-      {isPending && member.email && (
-        <button
-          onClick={handleSendInvite}
-          disabled={sending}
-          className="p-1.5 rounded-md text-text-muted hover:text-text-primary hover:bg-surface-page transition-colors disabled:opacity-60 flex-shrink-0"
-          title="Send invite email"
-        >
-          <Send size={13} className={sending ? 'animate-pulse' : ''} />
-        </button>
-      )}
+      <div className="flex items-center gap-2 ml-auto">
+        {canEdit && (
+          <button
+            onClick={() => onEdit(member)}
+            className="p-1.5 rounded-md text-text-muted hover:text-text-primary hover:bg-surface-page transition-colors flex-shrink-0"
+            title="Edit member details"
+          >
+            <Pencil size={13} />
+          </button>
+        )}
+        {isPending && member.email && (
+          <button
+            onClick={handleSendInvite}
+            disabled={sending}
+            className="p-1.5 rounded-md text-text-muted hover:text-text-primary hover:bg-surface-page transition-colors disabled:opacity-60 flex-shrink-0"
+            title="Send invite email"
+          >
+            <Send size={13} className={sending ? 'animate-pulse' : ''} />
+          </button>
+        )}
+        <RoleBadge role={member.role} />
+        {canRemove && (
+          <button
+            type="button"
+            onClick={() => onRemove(member)}
+            className="p-1.5 rounded-md text-text-muted hover:text-status-overdue-text hover:bg-status-overdue-bg transition-colors flex-shrink-0"
+            title="Remove member"
+            aria-label={`Remove ${member.name}`}
+          >
+            <Trash2 size={13} />
+          </button>
+        )}
+      </div>
       {creditParts.length > 0 && (
         <button
           type="button"
@@ -121,7 +136,6 @@ function MemberRow({ member, canSeeStatus, canEdit, onEdit, onSendInvite, credit
           {creditParts.join(' · ')}
         </button>
       )}
-      <RoleBadge role={member.role} />
     </div>
   );
 }
@@ -221,14 +235,18 @@ function EditMemberDrawer({ member, open, onClose, onSaved }) {
 
   async function handleSubmit(e) {
     e.preventDefault();
-    if (!form.name.trim() || !form.email.trim()) {
-      setError('Name and email are required.');
+    const joined = member.isVerified === true;
+    if (!form.name.trim() || (!joined && !form.email.trim())) {
+      setError(joined ? 'Name is required.' : 'Name and email are required.');
       return;
     }
     setLoading(true);
     setError('');
     try {
-      await axios.put(`${API_BASE_URL}/users/${member._id}`, { name: form.name.trim(), email: form.email.trim().toLowerCase() });
+      await axios.put(`${API_BASE_URL}/users/${member._id}`, {
+        name: form.name.trim(),
+        ...(joined ? {} : { email: form.email.trim().toLowerCase() }),
+      });
       toast.success('Member details updated.');
       onClose();
       onSaved();
@@ -254,7 +272,9 @@ function EditMemberDrawer({ member, open, onClose, onSaved }) {
     <SlideoverDrawer open={open} onClose={onClose} title="Edit Member" footer={footer}>
       <form id="edit-member-form" onSubmit={handleSubmit} className="space-y-4">
         <p className="text-xs text-text-secondary">
-          Correct the name or email before sending an invite. The email must match the address the member will use to sign up.
+          {member?.isVerified
+            ? 'You can correct the name. The email is their sign-in address, so it cannot be changed here.'
+            : 'Correct the name or email before sending an invite. The email must match the address the member will use to sign up.'}
         </p>
         <div>
           <label className="block text-xs font-medium uppercase tracking-wider text-text-secondary mb-1.5">
@@ -277,7 +297,8 @@ function EditMemberDrawer({ member, open, onClose, onSaved }) {
             type="email"
             value={form.email}
             onChange={handleChange}
-            className="w-full border border-border-default rounded-xl px-3.5 py-2.5 text-sm text-text-primary bg-surface-card focus:outline-none focus:ring-1 focus:ring-brand-primary placeholder:text-text-muted"
+            disabled={!!member?.isVerified}
+            className="disabled:opacity-60 w-full border border-border-default rounded-xl px-3.5 py-2.5 text-sm text-text-primary bg-surface-card focus:outline-none focus:ring-1 focus:ring-brand-primary placeholder:text-text-muted"
           />
         </div>
         {error && (
@@ -419,6 +440,7 @@ export default function MembersPage() {
   const canEdit = user?.role === 'admin';
   const [editingMember, setEditingMember] = useState(null);
   const [editDrawerOpen, setEditDrawerOpen] = useState(false);
+  const [removingMember, setRemovingMember] = useState(null);
 
   function handleEditMember(member) {
     setEditingMember(member);
@@ -517,7 +539,9 @@ export default function MembersPage() {
               member={m}
               canSeeStatus={canInvite}
               canEdit={canEdit}
+              canRemove={canEdit && String(m._id) !== String(user?._id)}
               onEdit={handleEditMember}
+              onRemove={setRemovingMember}
               onSendInvite={handleSendInvite}
               credit={creditBalances.find(c => String(c.userId) === String(m._id))}
               onViewCredit={(member) => setCreditView({ userId: member._id, name: member.name })}
@@ -547,6 +571,14 @@ export default function MembersPage() {
         name={creditView?.name}
         onChanged={fetchCredit}
       />
+
+      {removingMember && (
+        <RemoveMemberModal
+          member={removingMember}
+          onClose={() => setRemovingMember(null)}
+          onRemoved={fetchData}
+        />
+      )}
 
       <InviteDrawer
         open={drawerOpen}

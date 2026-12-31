@@ -7,6 +7,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [3.29.0] - 2026-12-31
+
+Removing and editing members (from a Grocery Savings Group support chat). Walked through in a browser at desktop and mobile widths on dev.
+
+### Added
+- **Remove a member** from the Members page (admins only). Blocked while they have an unpaid loan or fine, credit or kept loan money, and for yourself or the only admin; savings this cycle show a warning. The member is deactivated, their records stay, unused invites for them are cancelled, and a new invite restores the same record. New `GET /api/users/:id/removal-check`.
+
+### Changed
+- Admins can edit any member's name. A joined member's email is read-only, and a name already used by another active member is refused.
+
+### Fixed
+- A member who had been removed could not be invited back, create their own group, or have an invite link restore them.
+- The unique index on `GroupMember` `{clerkUserId, groupId}` never built, because MongoDB rejects `$ne` in a partial index. It now uses `$type: 'string'`. New read-only `scripts/checkGroupMemberIndexes.js` lists the indexes and any duplicates; production had none before the deploy.
+
 ## [3.28.0] - 2026-12-31
 
 A start date for new cycles (plan: `docs/plan_cycle_start_date.md`, from a Grocery Savings Group support ticket), a fix for signed-in data kept on shared phones, and the Mongoose 9 upgrade (`docs/plan_security_cleanup.md`, "Mongoose 9 release checks"). After the deploy, `checkDbUser.js` and `auditBankBalance.js --all` passed on production (MongoDB 7.0.41, Node 22.11.0).

@@ -47,15 +47,23 @@ router.post('/clerk', express.raw({ type: 'application/json' }), async (req, res
           groupId: invite.groupId,
         });
 
+        if (alreadyLinked && !alreadyLinked.active && !alreadyLinked.deletedAt) {
+          alreadyLinked.active = true;
+          alreadyLinked.role = invite.role;
+          await alreadyLinked.save();
+        }
+
         if (!alreadyLinked) {
           // Look for a legacy unverified record for this email in this group
           const legacy = await GroupMember.findOne({
             groupId: invite.groupId,
             email: normalizedEmail,
             isVerified: false,
+            deletedAt: null,
           });
 
           if (legacy) {
+            legacy.active = true;
             legacy.clerkUserId = clerkUserId;
             legacy.isVerified = true;
             if (invite.role && legacy.role !== invite.role) legacy.role = invite.role;
