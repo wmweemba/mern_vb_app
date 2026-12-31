@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Security
+- **Signed-in data is no longer kept in the service worker cache.** Workbox stored every API GET in `api-cache` for 24 hours, keyed by URL and not by user, and nothing cleared it on sign-out. On a shared phone, when the API was down or took over 10 seconds, the next user to sign in was shown the previous user's group, members and role. API responses now always come from the network; with no connection, pages show their normal loading or error state instead of old data. Install and the offline app shell are unchanged.
+- The updated service worker deletes the old `api-cache` (and its expiry records) from each device the first time the app is opened online after this release (`public/sw-cleanup.js`).
+
 ## [3.27.1] - 2026-12-08
 
 ### Changed
