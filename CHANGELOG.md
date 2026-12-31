@@ -7,6 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Security
+- Backend: mongoose 8.24.11 to 8.24.15, clearing GHSA-5cx5-32j5-vrmm (`__proto__` keys in query options).
+
 ## [3.27.1] - 2026-12-08
 
 ### Changed
