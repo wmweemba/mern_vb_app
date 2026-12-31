@@ -15,6 +15,8 @@ import MembersPage from './pages/MembersPage';
 import UpgradePage from './pages/UpgradePage';
 import Settings from './pages/Settings';
 import Account from './pages/Account';
+import LoadingSpinner from './components/LoadingSpinner';
+import RoleRoute from './components/RoleRoute';
 import AppShell from './components/layout/AppShell';
 import SignInPage from './pages/SignIn';
 import SignUpPage from './pages/SignUp';
@@ -34,14 +36,6 @@ import AdminSupportInbox from './pages/admin/AdminSupportInbox';
 
 // Layout using AppShell
 const Layout = ({ children }) => <AppShell>{children}</AppShell>;
-
-function LoadingSpinner() {
-  return (
-    <div className="min-h-screen flex items-center justify-center">
-      <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-gray-900" />
-    </div>
-  );
-}
 
 // Protects routes — requires Clerk sign-in AND group membership.
 // Waits for the auth/me fetch to complete (authLoading) before rendering children,
@@ -80,14 +74,6 @@ function SuperAdminRoute({ children }) {
 }
 
 const AdminLayout = ({ children }) => <AdminShell>{children}</AdminShell>;
-
-// Role-based route guard
-function RoleRoute({ roles, children }) {
-  const { user } = useAuth();
-  if (!user) return <LoadingSpinner />;
-  if (!roles.includes(user.role)) return <Navigate to="/dashboard" replace />;
-  return children;
-}
 
 function AppRoutes() {
   return (
