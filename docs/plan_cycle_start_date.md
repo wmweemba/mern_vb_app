@@ -11,7 +11,7 @@ Two separate problems:
 1. **Same-day rejection (fixed, ship with this).** `resolveEntryDate` compared instants, so an entry dated on the start day was before a mid-morning start. `utils/cycleHelpers.js` now compares Lusaka calendar days, with two tests in `tests/cycleHelpers.test.js`. All 684 backend tests passed.
 2. **No start date choice (this plan).**
 
-The affected group's open cycle (number 2) was moved by hand to 2026-12-01 to 2027-06-01 in production, with `scripts/fixGroceryCycleStart.js` (untracked one-off, already applied, does nothing if run again). No data work is left for that group.
+The affected group's open cycle (number 2) was moved by hand to 2026-12-01 to 2027-06-01 in production, with a one-off script (since deleted). No data work is left for that group.
 
 ## The trap
 
