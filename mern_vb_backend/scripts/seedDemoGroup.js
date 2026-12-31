@@ -160,7 +160,7 @@ async function main() {
       const adminFeeType = await ContributionType.findOneAndUpdate(
         { groupId: group._id, name: 'Admin Fee' },
         { targetAmountPerMember: 250 },
-        { session, new: true }
+        { session, returnDocument: 'after' }
       );
       if (!adminFeeType) throw new Error('Expected an "Admin Fee" ContributionType — was this group created via createThrowawayTestUser.js --group?');
 

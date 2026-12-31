@@ -8,7 +8,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Security
-- Backend: mongoose 8.24.11 to 8.24.15, clearing GHSA-5cx5-32j5-vrmm (`__proto__` keys in query options).
+- Backend: mongoose 8.24.11 to 9.13.7, which brings the mongodb driver from 6.20.0 to 7.9.1. Clears all four production advisories: GHSA-qmhq-mh7j-xr7c (critical, `mongodb+srv://` only), GHSA-77w5-j825-v4qm (high, only with `timeoutMS`), GHSA-c5cf-gf4q-92vj (moderate, OIDC) and GHSA-5cx5-32j5-vrmm (moderate, `__proto__` keys in query options). `pnpm audit --prod` goes from 4 to 0. Needs MongoDB 4.4+ and Node 20.19+ in production: confirm both before merging (`docs/plan_security_cleanup.md`, "Mongoose 9 release checks").
+
+### Changed
+- `GroupSettings` pre-save hook no longer takes `next()` (removed in Mongoose 9), and three `findOneAndUpdate` calls use `returnDocument: 'after'` in place of the deprecated `new: true`. No behaviour change.
+- Backend tests run Jest under `node --experimental-vm-modules`, because the new driver loads `os` with a dynamic `import()`. Use `pnpm test [file]`, not `npx jest`.
 
 ## [3.27.1] - 2026-12-08
 

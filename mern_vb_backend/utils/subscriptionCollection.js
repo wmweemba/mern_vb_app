@@ -82,7 +82,7 @@ async function resolveAttempt(attemptId, result) {
       const claimed = await SubscriptionPayment.findOneAndUpdate(
         { _id: attemptId, status: { $ne: 'success' } },
         { $set: { status: 'success' } },
-        { session, new: true },
+        { session, returnDocument: 'after' },
       );
       if (!claimed) {
         // Another caller already claimed it inside this same window.

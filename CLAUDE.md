@@ -26,7 +26,7 @@ mern_vb_app/
 └── mern-vb-frontend/  React 19 + Vite 7 PWA: src/{App.jsx, features/, components/, pages/, store/, lib/}
 ```
 
-- Backend: Node, Express **5**, Mongoose 8, MongoDB, CommonJS. Frontend: React 19, Vite 7, Tailwind 4, shadcn/ui, Zustand 5, react-hook-form + Zod 4, React Router 7, dayjs, sonner, jsPDF + xlsx (exports are frontend-only), vite-plugin-pwa.
+- Backend: Node, Express **5**, Mongoose 9, MongoDB, CommonJS. Frontend: React 19, Vite 7, Tailwind 4, shadcn/ui, Zustand 5, react-hook-form + Zod 4, React Router 7, dayjs, sonner, jsPDF + xlsx (exports are frontend-only), vite-plugin-pwa.
 - Auth: **Clerk** (`@clerk/express`). `middleware/auth.js` verifies the session; `middleware/resolveGroup.js` sets `req.groupScope` and `req.role`; `requireRole` checks it. Roles: `admin`, `treasurer`, `loan_officer`, `member`, plus super admin. Detail: `.claude/rules/auth.md`.
 - pnpm. `pnpm start` runs both apps; `pnpm dev` in either folder runs one.
 

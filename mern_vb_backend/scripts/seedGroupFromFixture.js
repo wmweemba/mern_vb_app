@@ -225,7 +225,7 @@ async function execute({ plan, fx, group, args, session }) {
   }
 
   // settings and cycle
-  const settingsDoc = await GroupSettings.findOneAndUpdate({ groupId }, { $set: baseSettings(fx) }, { new: true, upsert: true, session });
+  const settingsDoc = await GroupSettings.findOneAndUpdate({ groupId }, { $set: baseSettings(fx) }, { returnDocument: 'after', upsert: true, session });
   const cycle = await openCycle({ groupId, cycleNumber: fx.group.cycle.number, startDate: P.lusakaInstant(`${fx.group.cycle.startMonth}-01`, '00:00'), cycleLengthMonths: fx.group.cycle.months, settings: settingsDoc, session });
   await BankBalance.findOneAndUpdate({ groupId }, { $setOnInsert: { balance: 0 } }, { upsert: true, session });
 
