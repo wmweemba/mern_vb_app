@@ -1,4 +1,5 @@
 const Cycle = require('../models/Cycle');
+const { lusakaYmd } = require('./penaltyReview');
 
 // Freezes the parameters/policies a cycle opened with. Deliberately takes the
 // whole settings doc (minus Mongo/document bookkeeping fields) rather than a
@@ -58,9 +59,14 @@ async function resolveEntryDate(groupId, requestedDate, session = null) {
   const cycle = await getOpenCycle(groupId, session);
   if (!cycle) return date;
 
-  if (date < cycle.startDate || date > cycle.endDate) {
+  // Compare calendar days in Lusaka, not instants: a cycle opened mid-morning
+  // starts that whole day, while a picked date arrives as midnight.
+  const day = lusakaYmd(date);
+  const startDay = lusakaYmd(cycle.startDate);
+  const endDay = lusakaYmd(cycle.endDate);
+  if (day < startDay || day > endDay) {
     throw Object.assign(
-      new Error(`Date must fall within the current cycle (${cycle.startDate.toISOString().split('T')[0]} – ${cycle.endDate.toISOString().split('T')[0]})`),
+      new Error(`Date must fall within the current cycle (${startDay} – ${endDay})`),
       { status: 400 }
     );
   }

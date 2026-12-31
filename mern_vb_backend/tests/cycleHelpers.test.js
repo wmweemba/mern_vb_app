@@ -75,4 +75,20 @@ describe('resolveEntryDate', () => {
     mockCycleQuery({ startDate: new Date('2026-06-01'), endDate: new Date('2026-11-30') });
     await expect(resolveEntryDate(groupId, '2027-01-01')).rejects.toMatchObject({ status: 400 });
   });
+
+  test('the day the cycle opened is accepted, whatever time it was opened', async () => {
+    mockCycleQuery({ startDate: new Date('2026-12-31T05:45:00Z'), endDate: new Date('2027-06-30T05:45:00Z') });
+    await expect(resolveEntryDate(groupId, '2026-12-31')).resolves.toBeInstanceOf(Date);
+    await expect(resolveEntryDate(groupId, '2027-06-30')).resolves.toBeInstanceOf(Date);
+    await expect(resolveEntryDate(groupId, '2026-12-30')).rejects.toMatchObject({ status: 400 });
+  });
+
+  test('the cycle start day is the Lusaka day, not the UTC day', async () => {
+    mockCycleQuery({ startDate: new Date('2026-12-31T22:30:00Z'), endDate: new Date('2027-06-30T22:30:00Z') });
+    await expect(resolveEntryDate(groupId, '2026-12-31')).rejects.toMatchObject({
+      status: 400,
+      message: expect.stringContaining('2027-01-01'),
+    });
+    await expect(resolveEntryDate(groupId, '2027-01-01')).resolves.toBeInstanceOf(Date);
+  });
 });
