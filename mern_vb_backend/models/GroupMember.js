@@ -31,7 +31,8 @@ const groupMemberSchema = new mongoose.Schema({
 // A Clerk user can only be in a group once
 groupMemberSchema.index({ clerkUserId: 1, groupId: 1 }, {
   unique: true,
-  partialFilterExpression: { clerkUserId: { $ne: null } }
+  // Partial indexes reject $ne; $type skips the null (not yet signed up) members.
+  partialFilterExpression: { clerkUserId: { $type: 'string' } }
 });
 
 // Fast lookup by Clerk ID is covered by the compound index above
